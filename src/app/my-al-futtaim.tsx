@@ -22,7 +22,69 @@ function formatDate(iso: string) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-type OfferPart = { business: string; lines: { title: string; covers: string[] }[] };
+// Indicative UAE market ranges gathered from public listing and comparison sites (2025–2026).
+// They are NOT Al-Futtaim prices or quotes: they only give the demo a realistic sense of scale.
+type Period = "one-off" | "year" | "month";
+type Estimate = { low: number; high: number; period: Period; basis: string };
+type OfferLine = { title: string; covers: string[]; estimate?: Estimate; noEstimate?: string };
+type OfferPart = { business: string; lines: OfferLine[] };
+
+const periodLabels: Record<Period, string> = { "one-off": "one-off", year: "per year", month: "per month" };
+
+const marketSources = [
+  { label: "Property Finder — Dubai Festival City rent averages (2026)", href: "https://propertyfinder.ae/en/rent/dubai/apartments-for-rent-dubai-festival-city.html?page=4" },
+  { label: "Property Finder — Dubai Festival City sale transactions", href: "https://www.propertyfinder.ae/en/transactions/buy/dubai/dubai-festival-city" },
+  { label: "Real Estate Club Dubai — furniture package costs 2026", href: "https://realestateclubdubai.com/blog/property-management/furniture-packages-new-dubai-apartments-2026-cost-airbnb-vs-long-let" },
+  { label: "Lalamove — furnishing a Dubai apartment on a budget", href: "https://www.lalamove.com/en-ae/blog/how-to-furnish-your-apartment-in-dubai-on-a-budget" },
+  { label: "Auto to Rental — monthly car rental prices in Dubai (2026)", href: "https://autotorental.com/blog/monthly-car-rental-dubai-guide" },
+  { label: "dubizzle — pre-owned car market report 2025", href: "https://www.dubizzle.com/blog/cars/annual-pre-owned-non-luxury-car-market-report-2025/" },
+  { label: "YallaMotor — best used cars under AED 50,000 (2026)", href: "https://www.yallamotor.com/news/best-used-cars-for-sale-uae-2026-30-reliable-under-50000-aed-55308" },
+  { label: "ArabWheels — UAE car insurance cost 2026", href: "https://www.arabwheels.ae/blog/uae-car-insurance-cost-2026/" },
+  { label: "Pacific Prime — UAE family health insurance 2026", href: "https://www.pacificprime.com/blog/dubai-insurance-uae-family-health-insurance.html" },
+  { label: "Shory — UAE medical insurance prices", href: "https://www.shory.com/individual-health-insurance/blog/uae-medical-insurance-prices-real-costs-that-most-expats-dont-know" },
+];
+
+function rentEstimate(bedrooms?: string): Estimate {
+  switch (bedrooms) {
+    case "1": return { low: 100_000, high: 120_000, period: "year", basis: "Dubai Festival City 1-bedroom asking rents and area average" };
+    case "2": return { low: 155_000, high: 170_000, period: "year", basis: "Dubai Festival City 2-bedroom asking rents and area average" };
+    case "3": return { low: 230_000, high: 240_000, period: "year", basis: "Dubai Festival City 3-bedroom area averages" };
+    case "4": return { low: 240_000, high: 318_000, period: "year", basis: "Upper end of listed Al Badia Living rents" };
+    default: return { low: 92_000, high: 318_000, period: "year", basis: "Full range of listed Al Badia Living rents, all sizes" };
+  }
+}
+
+function furnitureEstimate(bedrooms?: string): Estimate {
+  if (bedrooms === "1") return { low: 15_000, high: 25_000, period: "one-off", basis: "Budget furnishing guides for small Dubai apartments" };
+  if (bedrooms === "2") return { low: 25_000, high: 35_000, period: "one-off", basis: "Budget furnishing guides for a 2-bedroom Dubai apartment" };
+  return { low: 25_000, high: 65_000, period: "one-off", basis: "Budget to premium furniture packages for larger apartments" };
+}
+
+function medicalEstimate(household?: string): Estimate {
+  if (household === "family") return { low: 7_000, high: 14_900, period: "year", basis: "Typical private family plans for a family of four" };
+  if (household === "couple") return { low: 6_000, high: 14_000, period: "year", basis: "Two typical mid-tier individual plans" };
+  return { low: 3_000, high: 7_000, period: "year", basis: "Typical mid-tier individual plans" };
+}
+
+function formatAed(value: number) {
+  return value >= 1_000_000 ? `${(value / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : value.toLocaleString("en-AE");
+}
+
+function formatEstimate(estimate: Pick<Estimate, "low" | "high" | "period">) {
+  return `AED ${formatAed(estimate.low)}–${formatAed(estimate.high)} ${periodLabels[estimate.period]}`;
+}
+
+function estimateTotals(parts: OfferPart[]) {
+  const totals: Partial<Record<Period, { low: number; high: number }>> = {};
+  for (const part of parts) for (const line of part.lines) {
+    if (!line.estimate) continue;
+    const total = totals[line.estimate.period] ?? { low: 0, high: 0 };
+    total.low += line.estimate.low;
+    total.high += line.estimate.high;
+    totals[line.estimate.period] = total;
+  }
+  return (["one-off", "year", "month"] as Period[]).filter((period) => totals[period]).map((period) => ({ period, ...totals[period]! }));
+}
 
 // Which Al-Futtaim business prepares the offer for a plan item.
 function businessForItem(item: { brand: string; section: string }) {
@@ -33,33 +95,56 @@ function businessForItem(item: { brand: string; section: string }) {
 
 // Describes what each business's part of the offer would cover. No prices are invented:
 // each business quotes its own.
-function describeOfferLine(item: { brand: string; section: string }, answers?: MovingAnswers): { title: string; covers: string[] } {
+function describeOfferLine(item: { brand: string; section: string }, answers?: MovingAnswers): OfferLine {
   const bedrooms = !answers || answers.bedrooms === "Any" ? "" : `${answers.bedrooms === "4" ? "4+" : answers.bedrooms}-bedroom `;
   const family = answers?.household === "family";
   if (item.section === "Find a home") {
-    return answers?.intent === "buy"
-      ? { title: `Purchase of a ${bedrooms}home at ${item.brand}`, covers: ["Available units and floor plans", "Price, payment plan and handover date"] }
-      : { title: `Rental of a ${bedrooms}home at ${item.brand}`, covers: ["Available units and floor plans", "Annual rent, payment terms and move-in date"] };
+    if (answers?.intent === "buy") {
+      return {
+        title: `Purchase of a ${bedrooms}home at ${item.brand}`,
+        covers: ["Available units and floor plans", "Price, payment plan and handover date"],
+        ...(answers.bedrooms === "2"
+          ? { estimate: { low: 2_250_000, high: 3_600_000, period: "one-off" as const, basis: "Dubai Festival City 2-bedroom sales (area median to Marsa Plaza asking prices)" } }
+          : { noEstimate: "No reliable market range for this size — priced by Dubai Festival City" }),
+      };
+    }
+    return { title: `Rental of a ${bedrooms}home at ${item.brand}`, covers: ["Available units and floor plans", "Annual rent, payment terms and move-in date"], estimate: rentEstimate(answers?.bedrooms) };
   }
   switch (item.brand) {
-    case "IKEA": return { title: `Furniture for your ${bedrooms}home`, covers: ["Room-by-room furniture selection", family ? "Children’s rooms and storage" : "Storage and kitchen basics", "Delivery and assembly options"] };
-    case "ACE": return { title: "Move-in essentials kit", covers: ["Tools and hardware for assembling and hanging", "Cleaning and everyday essentials"] };
-    case "Toys\"R\"Us UAE": return { title: "Toys and school essentials", covers: ["Toys and baby items", "School essentials for the new term"] };
-    case "Hertz UAE": return { title: "Car rental while you settle", covers: ["Monthly or short-term rental", family ? "A vehicle with room for the family" : "A vehicle class to suit you"] };
-    case "Al-Futtaim Automall": return { title: "Used car selection", covers: ["Inspected used cars matching your needs", "Warranty terms"] };
-    case "Orient Motor Insurance": return { title: "Motor insurance for your car", covers: ["Cover options, excess and add-ons"] };
-    case "Orient Insurance": return { title: family ? "Family medical cover" : answers?.household === "couple" ? "Medical cover for two" : "Individual medical cover", covers: ["Plan benefits and hospital network", "Eligibility for your visa"] };
+    case "IKEA": return { title: `Furniture for your ${bedrooms}home`, covers: ["Room-by-room furniture selection", family ? "Children’s rooms and storage" : "Storage and kitchen basics", "Delivery and assembly options"], estimate: furnitureEstimate(answers?.bedrooms) };
+    case "ACE": return { title: "Move-in essentials kit", covers: ["Tools and hardware for assembling and hanging", "Cleaning and everyday essentials"], estimate: { low: 1_000, high: 2_500, period: "one-off", basis: "Typical small household essentials when setting up a Dubai home" } };
+    case "Toys\"R\"Us UAE": return { title: "Toys and school essentials", covers: ["Toys and baby items", "School essentials for the new term"], noEstimate: "No reliable public market range — depends entirely on what you choose" };
+    case "Hertz UAE": return {
+      title: "Car rental while you settle",
+      covers: ["Monthly or short-term rental", family ? "A vehicle with room for the family" : "A vehicle class to suit you"],
+      estimate: family
+        ? { low: 2_400, high: 3_500, period: "month", basis: "Typical monthly rental for a compact SUV in Dubai" }
+        : { low: 1_500, high: 2_800, period: "month", basis: "Typical monthly rental for an economy or compact sedan in Dubai" },
+    };
+    case "Al-Futtaim Automall": return { title: "Used car selection", covers: ["Inspected used cars matching your needs", "Warranty terms"], estimate: { low: 30_000, high: 62_000, period: "one-off", basis: "Popular used sedans in the UAE (e.g. 2021–2025 Corolla, budget family cars)" } };
+    case "Orient Motor Insurance": return { title: "Motor insurance for your car", covers: ["Cover options, excess and add-ons"], estimate: { low: 1_200, high: 2_500, period: "year", basis: "Typical comprehensive cover for a family sedan in the UAE" } };
+    case "Orient Insurance": return { title: family ? "Family medical cover" : answers?.household === "couple" ? "Medical cover for two" : "Individual medical cover", covers: ["Plan benefits and hospital network", "Eligibility for your visa"], estimate: medicalEstimate(answers?.household) };
     default: return { title: item.brand, covers: [] };
   }
 }
 
 function offerParts(request: PackageRequest): OfferPart[] {
   const parts = new Map<string, OfferPart>();
+  let homeEstimated = false;
   for (const item of request.items) {
     const business = businessForItem(item);
     if (!request.businesses.includes(business)) continue;
     const part = parts.get(business) ?? { business, lines: [] };
-    part.lines.push(describeOfferLine(item, request.answers));
+    const line = describeOfferLine(item, request.answers);
+    // Two homes are alternatives, not both: count the market range once.
+    if (item.section === "Find a home" && line.estimate) {
+      if (homeEstimated) {
+        line.noEstimate = "Alternative home — same market range as above, not added to the total";
+        delete line.estimate;
+      }
+      homeEstimated = true;
+    }
+    part.lines.push(line);
     parts.set(business, part);
   }
   return [...parts.values()];
@@ -73,6 +158,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
   const reviewRequest = requests.find((item) => item.ref === reviewRef) ?? null;
   const reviewParts = reviewRequest ? offerParts(reviewRequest) : [];
   const acceptedParts = reviewParts.filter((part) => !skipped.includes(part.business));
+  const acceptedTotals = estimateTotals(acceptedParts);
 
   function openReview(ref: string) {
     setReviewRef(ref);
@@ -207,20 +293,32 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
                   {part.lines.map((line) => <div className="offer-line" key={line.title}>
                     <p className="offer-line-title">{line.title}</p>
                     {line.covers.length > 0 && <ul>{line.covers.map((cover) => <li key={cover}>{cover}</li>)}</ul>}
+                    {line.estimate
+                      ? <p className="offer-estimate"><span className="offer-estimate-label">Market estimate</span><strong>{formatEstimate(line.estimate)}</strong><em>{line.estimate.basis}</em></p>
+                      : line.noEstimate && <p className="offer-estimate is-empty"><span className="offer-estimate-label">Market estimate</span><em>{line.noEstimate}</em></p>}
                   </div>)}
                   <dl className="offer-terms">
-                    <div><dt>Price</dt><dd>Quoted by {part.business}</dd></div>
+                    <div><dt>Final price</dt><dd>Quoted by {part.business}</dd></div>
                     <div><dt>Valid until</dt><dd>Set by {part.business}</dd></div>
                   </dl>
                 </article>;
               })}
             </div>
 
+            <details className="offer-sources">
+              <summary>Where do the market estimates come from?</summary>
+              <p>Indicative ranges from public UAE listing, price-comparison and market-report sites (2025–2026). They are not Al-Futtaim prices, quotes or offers, and real prices depend on the unit, product, plan and your profile.</p>
+              <ul>{marketSources.map((source) => <li key={source.href}><a href={source.href} target="_blank" rel="noreferrer">{source.label}</a></li>)}</ul>
+            </details>
+
             <div className="offer-footer">
-              <p><strong>Accepting {acceptedParts.length} of {reviewParts.length}</strong>{acceptedParts.length > 0 ? ` · ${acceptedParts.map((part) => part.business).join(", ")}` : " · choose at least one"}</p>
+              <div>
+                <p><strong>Accepting {acceptedParts.length} of {reviewParts.length}</strong>{acceptedParts.length > 0 ? ` · ${acceptedParts.map((part) => part.business).join(", ")}` : " · choose at least one"}</p>
+                {acceptedTotals.length > 0 && <p className="offer-total">Market estimate: {acceptedTotals.map((total) => <span key={total.period}>{formatEstimate(total)}</span>)}</p>}
+              </div>
               <button type="button" className="primary-button" disabled={acceptedParts.length === 0} onClick={confirmDecision}>Confirm with my concierge <span aria-hidden="true">↗</span></button>
             </div>
-            <p className="prototype-disclaimer">Demo only. Offers, prices and validity are not real — each Al-Futtaim business would quote its own part in a live service. Nothing is sent, booked or charged.</p>
+            <p className="prototype-disclaimer">Demo only. Market estimates are indicative public ranges, not Al-Futtaim prices — each business would quote its own part in a live service. Nothing is sent, booked or charged.</p>
           </> : <div className="success-state package-success">
             <span className="success-mark">✓</span>
             <p className="eyebrow">DEMO ONLY · REF {reviewRequest.ref}</p>
@@ -229,6 +327,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
             <div className="package-summary">
               <p className="package-step-name">You accepted</p>
               <ul>{acceptedParts.map((part) => <li key={part.business}><strong>{part.business}</strong> · {part.lines.map((line) => line.title).join(", ")}</li>)}</ul>
+              {acceptedTotals.length > 0 && <><p className="package-step-name">Market estimate for what you accepted</p><ul>{acceptedTotals.map((total) => <li key={total.period}>{formatEstimate(total)}</li>)}</ul></>}
               {acceptedParts.length < reviewParts.length && <><p className="package-step-name">You skipped</p><ul>{reviewParts.filter((part) => skipped.includes(part.business)).map((part) => <li key={part.business}>{part.business}</li>)}</ul></>}
               <p className="package-step-name">What would happen next</p>
               <ol>

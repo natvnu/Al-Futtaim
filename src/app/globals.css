@@ -179,6 +179,20 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 .offer-terms div{display:flex;gap:6px;font-size:10px}
 .offer-terms dt{color:var(--muted)}
 .offer-terms dd{margin:0;color:#8a5b48;font-weight:600}
+.offer-estimate{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 9px;margin:9px 0 0;padding:8px 10px;background:#f7f4ef;border-left:2px solid var(--clay)}
+.offer-estimate-label{color:#8a5b48;font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.offer-estimate strong{color:var(--ink);font-size:13px}
+.offer-estimate em{flex-basis:100%;color:var(--muted);font-size:10px;font-style:normal;line-height:1.45}
+.offer-estimate.is-empty{border-left-color:#c4ccc5;background:#f6f6f3}
+.offer-estimate.is-empty em{flex-basis:auto}
+.offer-total{margin-top:3px!important;color:var(--ink)!important}
+.offer-total span{display:inline-block;margin-right:10px;font-weight:700}
+.offer-total span+span::before{content:"+ ";color:var(--muted);font-weight:400}
+.offer-sources{margin-top:12px;padding:11px 14px;border:1px solid var(--line);background:#fff;font-size:11px}
+.offer-sources summary{color:var(--green);font-weight:600;cursor:pointer}
+.offer-sources p{margin:8px 0 6px;color:var(--muted);line-height:1.55}
+.offer-sources ul{margin:0;padding-left:17px;line-height:1.7}
+.offer-sources a{color:var(--green)}
 .offer-footer{position:sticky;bottom:-35px;display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px -35px -1px;padding:14px 35px;border-top:1px solid var(--line);background:var(--paper)}
 .offer-footer p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
 .offer-footer strong{color:var(--ink)}
