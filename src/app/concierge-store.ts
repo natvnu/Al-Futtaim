@@ -45,6 +45,18 @@ export type PackageRequest = {
   answers?: MovingAnswers;
   // Set once the customer has reviewed the combined offer.
   decision?: { accepted: string[]; decidedAt: string };
+  // "business" requests are bulk retail orders (e.g. 34 suits for a company); missing means a move-in package.
+  kind?: "moving" | "business";
+  order?: BusinessOrder;
+};
+
+export type BusinessOrder = { quantity: number; item: string; neededBy?: string };
+
+// Indicative UAE store prices per unit for business orders, from the brands' UAE sites (2025–26).
+// Only filled where a reliable figure was found; other brands quote their own price.
+export const businessUnitPrices: Record<string, Partial<Record<string, { low: number; high: number; unit: string }>>> = {
+  "Marks & Spencer": { suits: { low: 678, high: 1_598, unit: "suit (jacket + trousers)" } },
+  Zara: { suits: { low: 768, high: 1_398, unit: "suit (blazer + trousers)" } },
 };
 
 export type ConsentRecord = { business: string; granted: boolean; updatedAt: string };

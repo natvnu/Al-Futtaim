@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, ageGroupLabels, carPlanLabels, carPlanOf, childAgesOf, householdLabels, movingNewCars, requestStatuses, schoolFeeFor, schoolLabels, timingLabels } from "./concierge-store";
+import { BusinessOrder, ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, ageGroupLabels, businessUnitPrices, carPlanLabels, carPlanOf, childAgesOf, householdLabels, movingNewCars, requestStatuses, schoolFeeFor, schoolLabels, timingLabels } from "./concierge-store";
 
 type Props = {
   savedPlan: SavedMovingPlan | null;
@@ -49,6 +49,8 @@ const marketSources = [
   { label: "Deira International School — fees and payments (2025–26)", href: "https://www.disdubai.ae/fees-and-payments-dis" },
   { label: "KHDA — Deira International School fees by year group", href: "https://web.khda.gov.ae/en/Education-Directory/Schools/School-Details?CenterID=124&Id=280" },
   { label: "Toyota UAE — model pages with published starting prices", href: "https://www.toyota.ae/en/new-cars/rav4/" },
+  { label: "Marks & Spencer UAE — men’s suits listing", href: "https://marksandspencerme.tp1.euw1.kibocommerce.com/en-ae/l/men/formalwear/suits" },
+  { label: "Zara UAE — men’s suits (e.g. slim fit comfort suit)", href: "https://www.zara.com/ae/en/slim-fit-comfort-suit-pT9445355364.html" },
   { label: "Universal American School — fees (via doris.school)", href: "https://www.doris.school/schools/united-arab-emirates/universal-american-school" },
 ];
 
@@ -109,7 +111,17 @@ function businessForItem(item: { brand: string; section: string }) {
 
 // Describes what each business's part of the offer would cover. No prices are invented:
 // each business quotes its own.
-function describeOfferLine(item: { brand: string; section: string }, answers?: MovingAnswers): OfferLine {
+function describeOfferLine(item: { brand: string; section: string }, answers?: MovingAnswers, order?: BusinessOrder): OfferLine {
+  if (item.section === "Business order" && order) {
+    const unitPrice = businessUnitPrices[item.brand]?.[order.item];
+    return {
+      title: `${order.quantity} ${order.item} from ${item.brand}`,
+      covers: ["Bulk / corporate pricing", "Size run, fittings and alterations", order.neededBy ? `Delivery by ${formatDate(order.neededBy)}` : "Delivery date", "VAT invoice for your company"],
+      ...(unitPrice
+        ? { estimate: { low: unitPrice.low * order.quantity, high: unitPrice.high * order.quantity, period: "one-off" as const, basis: `Store prices AED ${formatAed(unitPrice.low)}–${formatAed(unitPrice.high)} per ${unitPrice.unit} × ${order.quantity}, before any corporate discount` } }
+        : { noEstimate: `No reliable public price found — ${item.brand} quotes its own bulk price` }),
+    };
+  }
   const bedrooms = !answers || answers.bedrooms === "Any" ? "" : `${answers.bedrooms === "4" ? "4+" : answers.bedrooms}-bedroom `;
   const family = answers?.household === "family";
   if (item.section === "Find a home") {
@@ -175,8 +187,9 @@ function offerParts(request: PackageRequest): OfferPart[] {
     const business = businessForItem(item);
     if (!request.businesses.includes(business)) continue;
     const part = parts.get(business) ?? { business, lines: [] };
-    const line = describeOfferLine(item, request.answers);
-    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.brand.startsWith("Toyota ") ? "car" : null;
+    const line = describeOfferLine(item, request.answers, request.order);
+    // Alternatives: two homes, two schools, two new cars, or several stores quoting the same business order.
+    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.brand.startsWith("Toyota ") ? "car" : null;
     if (group && line.estimate) {
       line.group = group;
       if (estimatedAlternatives.has(group)) line.alternativeNote = `Alternative ${group} — only one is counted in the total`;
@@ -260,9 +273,9 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
               : requests.map((request) => <article className="my-af-request" key={request.ref}>
                 <div className="my-af-request-top">
                   <div>
-                    <p className="recommendation-label">Move-in package · {request.emirate}</p>
+                    <p className="recommendation-label">{request.kind === "business" && request.order ? `Business order · ${request.order.quantity} ${request.order.item}` : `Move-in package · ${request.emirate}`}</p>
                     <h3>Ref {request.ref}</h3>
-                    <p className="my-af-meta">Requested {formatDate(request.createdAt)} · {request.businesses.length} {request.businesses.length === 1 ? "business" : "businesses"} · contact by {request.contactMethod === "WhatsApp" ? "WhatsApp" : request.contactMethod.toLowerCase()}</p>
+                    <p className="my-af-meta">Requested {formatDate(request.createdAt)} · {request.businesses.length} {request.kind === "business" ? request.businesses.length === 1 ? "store" : "stores" : request.businesses.length === 1 ? "business" : "businesses"}{request.order?.neededBy ? ` · needed by ${formatDate(request.order.neededBy)}` : ""} · contact by {request.contactMethod === "WhatsApp" ? "WhatsApp" : request.contactMethod.toLowerCase()}</p>
                   </div>
                   <span className={`concept-tag${request.decision ? " is-accepted" : ""}`}>{request.decision ? "Decision sent" : requestStatuses[request.status] ?? requestStatuses[0]}</span>
                 </div>
@@ -345,9 +358,13 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
           {!decisionSent ? <>
             <p className="eyebrow">DEMO · ONE AL-FUTTAIM OFFER · REF {reviewRequest.ref}</p>
             <h2 id="offer-title">{viewOnly ? "Your combined offer" : "Review your combined offer"}</h2>
-            <p className="modal-copy">{viewOnly
-              ? `Your offer for your move to ${reviewRequest.emirate}, as you decided on ${reviewRequest.decision ? formatDate(reviewRequest.decision.decidedAt) : ""}. Come back to it any time, or change your choices.`
-              : `Your concierge has gathered one offer from each business for your move to ${reviewRequest.emirate}. Keep what suits you and skip the rest — you decide once, for everything.`}</p>
+            <p className="modal-copy">{reviewRequest.kind === "business"
+              ? viewOnly
+                ? `Your business quote for ${reviewRequest.order?.quantity} ${reviewRequest.order?.item}, as you decided on ${reviewRequest.decision ? formatDate(reviewRequest.decision.decidedAt) : ""}. Come back to it any time, or change your choice.`
+                : `Your concierge asked each store for a bulk quote on ${reviewRequest.order?.quantity} ${reviewRequest.order?.item}. Compare them and accept the one that suits your company — usually just one.`
+              : viewOnly
+                ? `Your offer for your move to ${reviewRequest.emirate}, as you decided on ${reviewRequest.decision ? formatDate(reviewRequest.decision.decidedAt) : ""}. Come back to it any time, or change your choices.`
+                : `Your concierge has gathered one offer from each business for your move to ${reviewRequest.emirate}. Keep what suits you and skip the rest — you decide once, for everything.`}</p>
 
             <div className="offer-parts">
               {reviewParts.map((part) => {

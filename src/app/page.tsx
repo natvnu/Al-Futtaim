@@ -2,13 +2,13 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AgeGroup, CarPlan, ConsentRecord, Household, MoveTiming, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
+  AgeGroup, BusinessOrder, CarPlan, ConsentRecord, businessUnitPrices, Household, MoveTiming, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
   ageGroupLabels, alFuttaimSchools, carPlanLabels, carPlanOf, childAgesOf, clearAllConciergeData, movingNewCars, rentalMonthOptions, schoolLabels, timingLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
   writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
 
-type Need = "moving" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
+type Need = "moving" | "business-retail" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
 type Provider = "IKEA" | "ACE";
 type PropertyIntent = "rent" | "buy" | "either";
@@ -29,6 +29,7 @@ type SearchCriteria = {
   medicalCover: MedicalCover;
   retailCategory: RetailCategory;
   giftCategory?: GiftCategory;
+  businessOrder?: BusinessOrder;
   household?: Household;
   carPlan?: CarPlan;
   school?: SchoolChoice;
@@ -108,6 +109,27 @@ const carServiceCentres: { brand: string; makes: VehicleMake[]; label: string; t
   },
 ];
 const supportedEmirates = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"];
+
+// Business (bulk / corporate) clothing orders, e.g. "34 suits for my automotive business".
+const businessItems: { pattern: RegExp; item: string; brands: string[] }[] = [
+  { pattern: /\bsuits?\b/, item: "suits", brands: ["Marks & Spencer", "Zara", "Ted Baker"] },
+  { pattern: /\bblazers?\b|\bjackets?\b/, item: "blazers", brands: ["Marks & Spencer", "Zara", "Ted Baker"] },
+  { pattern: /\bshirts?\b/, item: "shirts", brands: ["Marks & Spencer", "Zara", "Ted Baker"] },
+  { pattern: /\btrousers?\b|\bpants\b/, item: "trousers", brands: ["Marks & Spencer", "Zara", "Ted Baker"] },
+  { pattern: /\bties\b|\btie\b/, item: "ties", brands: ["Marks & Spencer", "Ted Baker"] },
+  { pattern: /\bshoes?\b|\bfootwear\b/, item: "pairs of shoes", brands: ["Marks & Spencer", "Zara"] },
+  { pattern: /\buniforms?\b|\bworkwear\b|\bclothing\b|\bclothes\b|\boutfits?\b/, item: "workwear outfits", brands: ["Marks & Spencer", "Zara", "Ted Baker"] },
+];
+const businessContextPattern = /\b(?:for (?:my|our|the) (?:\w+\s){0,2}(?:business|company|staff|team|employees|showroom|dealership|office|branch|workers|sales team)|corporate|bulk|wholesale|uniforms?|workwear|b2b)\b/;
+
+function parseBusinessOrder(normalized: string): BusinessOrder | null {
+  const match = businessItems.find((entry) => entry.pattern.test(normalized));
+  const quantityMatch = normalized.match(/\b(\d{1,4})\s+(?:\w+\s){0,2}(?:suits?|blazers?|jackets?|shirts?|trousers?|pants|ties?|shoes?|pairs?|uniforms?|outfits?|sets?)\b/);
+  const quantity = quantityMatch ? Number(quantityMatch[1]) : null;
+  const isBusiness = businessContextPattern.test(normalized) || (quantity !== null && quantity >= 5);
+  if (!match || !isBusiness) return null;
+  return { quantity: quantity ?? 0, item: match.item };
+}
 
 const retailBrands: { brand: string; categories: RetailCategory[]; description: string; href: string; tag: string }[] = [
   {
@@ -208,10 +230,12 @@ const vehicleMakes: Exclude<VehicleMake, "Any make">[] =["Toyota", "Lexus", "Hon
 
 function resolveRequestNeed(
   normalized: string,
-  context: { hasMoving: boolean; hasSchoolSupplies: boolean; hasGift: boolean; hasCarRental: boolean; hasCarInsurance: boolean; hasCarService: boolean; hasUsedCar: boolean; hasMedical: boolean; hasProperty: boolean; hasCar: boolean },
+  context: { hasMoving: boolean; hasBusinessRetail: boolean; hasSchoolSupplies: boolean; hasGift: boolean; hasCarRental: boolean; hasCarInsurance: boolean; hasCarService: boolean; hasUsedCar: boolean; hasMedical: boolean; hasProperty: boolean; hasCar: boolean },
 ): Need {
   const routes: { need: Need; matches: boolean }[] = [
     { need: "moving", matches: context.hasMoving },
+    // Checked before cars: "suits for my car dealership" is a clothing order, not a car search.
+    { need: "business-retail", matches: context.hasBusinessRetail },
     { need: "school-supplies", matches: context.hasSchoolSupplies },
     { need: "car-rental", matches: context.hasCarRental },
     { need: "car-insurance", matches: context.hasCarInsurance },
@@ -293,6 +317,12 @@ export default function Home() {
   const [packageContact, setPackageContact] = useState<"Email" | "Phone" | "WhatsApp">("Email");
   const [packageReference, setPackageReference] = useState("");
   const [packageConsents, setPackageConsents] = useState<string[]>([]);
+  const [businessStage, setBusinessStage] = useState<"closed" | "form" | "done">("closed");
+  const [businessSelection, setBusinessSelection] = useState<string[]>([]);
+  const [businessQuantity, setBusinessQuantity] = useState(0);
+  const [businessConsents, setBusinessConsents] = useState<string[]>([]);
+  const [businessContact, setBusinessContact] = useState<"Email" | "Phone" | "WhatsApp">("Email");
+  const [businessReference, setBusinessReference] = useState("");
   const [requests, setRequests] = useState<PackageRequest[]>([]);
   const [consents, setConsents] = useState<ConsentRecord[]>([]);
   const [view, setView] = useState<"concierge" | "my">("concierge");
@@ -328,6 +358,8 @@ export default function Home() {
   const resultMedicalCover = submittedSearch?.medicalCover ?? medicalCover;
   const resultRetailCategory = submittedSearch?.retailCategory ?? retailCategory;
   const resultGiftCategory = submittedSearch?.giftCategory ?? "all";
+  const resultBusinessOrder = submittedSearch?.businessOrder ?? null;
+  const businessOrderText = resultBusinessOrder ? `${resultBusinessOrder.quantity > 0 ? `${resultBusinessOrder.quantity} ` : ""}${resultBusinessOrder.item}` : "";
   const resultHousehold = submittedSearch?.household ?? "solo";
   const resultCarPlan = carPlanOf({ carPlan: submittedSearch?.carPlan ?? "rent" });
   const resultSchool: SchoolChoice = resultHousehold === "family" ? submittedSearch?.school ?? "either" : "none";
@@ -534,6 +566,29 @@ export default function Home() {
         });
       }
     }
+    if (resultNeeds.includes("business-retail") && resultBusinessOrder) {
+      const entry = businessItems.find((item) => item.item === resultBusinessOrder.item) ?? businessItems[businessItems.length - 1];
+      const quantity = resultBusinessOrder.quantity;
+      for (const brand of entry.brands) {
+        const store = retailBrands.find((item) => item.brand === brand);
+        if (!store) continue;
+        const unitPrice = businessUnitPrices[brand]?.[resultBusinessOrder.item];
+        const priceText = unitPrice
+          ? ` Indicative store prices: AED ${unitPrice.low.toLocaleString("en-AE")}–${unitPrice.high.toLocaleString("en-AE")} per ${unitPrice.unit}${quantity > 0 ? `, about AED ${(unitPrice.low * quantity).toLocaleString("en-AE")}–${(unitPrice.high * quantity).toLocaleString("en-AE")} for ${quantity}` : ""} before any corporate discount.`
+          : "";
+        matches.push({
+          brand,
+          label: `Business order · ${businessOrderText} · Al-Futtaim Retail`,
+          title: `${businessOrderText[0].toUpperCase()}${businessOrderText.slice(1)} from ${brand}`,
+          description: `${brand} UAE stocks men’s and women’s ${resultBusinessOrder.item}.${priceText} For a company order, ask about bulk pricing, a size run, alterations, delivery date and a VAT invoice.`,
+          reason: `Business order · ${businessOrderText} · ${resultEmirate}`,
+          tag: "Al-Futtaim Retail",
+          href: store.href,
+          cta: `Browse ${brand}`,
+          note: unitPrice ? "Store prices change often and exclude any corporate discount. Bulk pricing and stock are confirmed by the store." : "No reliable public price found. Bulk pricing, sizes and stock are confirmed by the store.",
+        });
+      }
+    }
     if (resultNeeds.includes("retail")) {
       for (const brand of retailBrands.filter((item) => item.categories.includes(resultRetailCategory))) {
         matches.push({
@@ -706,7 +761,7 @@ export default function Home() {
       });
     }
     return matches;
-  }, [resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
+  }, [resultBusinessOrder, businessOrderText, resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
 
   const noMatchTitle = resultNeeds.includes("medical")
     ? "No medical insurance referral is available."
@@ -766,6 +821,8 @@ export default function Home() {
       : "We haven’t connected a verified option for these needs yet.";
   const resultsHeading = resultNeeds.includes("moving")
     ? movingStage === "questions" ? "A few questions about your move" : `Your move to ${resultEmirate}`
+    : resultNeeds.includes("business-retail")
+    ? `Business order: ${businessOrderText}`
     : resultNeeds.includes("medical")
     ? "Medical cover to explore"
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
@@ -803,7 +860,9 @@ export default function Home() {
   const movingDoneCount = movingSections.filter((section) => movingDone.includes(section)).length;
   const packageItems = recommendations.filter((item) => packageSelection.includes(item.brand));
   const packageBusinesses = [...new Set(packageItems.map(packageBusinessFor))];
-  const resultsSummary = isMoving
+  const resultsSummary = resultNeeds.includes("business-retail")
+    ? `Al-Futtaim fashion brands · corporate and bulk orders · ${resultEmirate}`
+    : isMoving
     ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]}${resultSchool !== "none" ? ` · School: ${resultSchool === "either" ? "British or American" : schoolLabels[resultSchool].replace(" curriculum", "")}, ${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"} (${(resultChildAgesKey.split(",") as AgeGroup[]).map((age) => ageGroupLabels[age]).join(", ")})` : ""} · ${resultCarPlan === "rent" ? `Rent a car for ${resultRentalMonths} month${resultRentalMonths === 1 ? "" : "s"}` : carPlanLabels[resultCarPlan]}${resultTiming !== "unsure" ? ` · Moving ${timingLabels[resultTiming].toLowerCase()}` : ""} · ${resultEmirate}`
     : resultNeeds.includes("medical")
     ? `${resultMedicalCover === "not-sure" ? "Individual or family" : resultMedicalCover === "family" ? "Family" : "Individual"} medical cover · ${resultEmirate}`
@@ -891,7 +950,9 @@ export default function Home() {
       || /\b(?:garage|mechanic|oil change|auto cent(?:er|re)s?)\b/.test(normalized);
     const hasUsedCarRequest = /\bautomall\b/.test(normalized)
       || (mentionsCar && /\b(?:used|pre-?owned|second[\s-]*hand|certified)\b/.test(normalized));
+    const businessOrder = parseBusinessOrder(normalized);
     const inferredNeed = resolveRequestNeed(normalized, {
+      hasBusinessRetail: businessOrder !== null,
       hasMoving: /\b(?:moving|move|relocat\w*)\b.{0,12}\b(?:to|into)\b/.test(normalized)
         || /\b(?:moving|relocating)\s+(?:home|house|apartment|flat)\b/.test(normalized)
         || /\bnew\s+to\s+(?:the\s+uae|dubai|abu dhabi|sharjah|ajman|umm al quwain|ras al khaimah|fujairah)\b/.test(normalized),
@@ -910,7 +971,7 @@ export default function Home() {
       ? ["car", "car-insurance"]
       : [inferredNeed];
 
-    const isCarNeed = inferredNeeds.some((need) => need.startsWith("car") || need === "used-car");
+    const isCarNeed = inferredNeeds.some((need) => need.startsWith("car") || need === "used-car" || need === "business-retail");
     const inferredJourney: Journey = isCarNeed
       ? "moving"
       : /renovat|repair|fix|improv|tool|paint/.test(normalized)
@@ -929,6 +990,7 @@ export default function Home() {
       medicalCover,
       retailCategory,
       giftCategory: resolveGiftCategory(normalized),
+      ...(businessOrder ? { businessOrder } : {}),
     };
     setJourney(inferredJourney);
     if (detectedEmirate) setEmirate(detectedEmirate);
@@ -1072,6 +1134,46 @@ export default function Home() {
     setPackageStage("done");
   }
 
+  function openBusinessQuote() {
+    setBusinessSelection(recommendations.map((item) => item.brand));
+    setBusinessQuantity(resultBusinessOrder?.quantity || 10);
+    setBusinessConsents(consents.filter((item) => item.granted).map((item) => item.business));
+    setBusinessStage("form");
+  }
+
+  function submitBusinessQuote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resultBusinessOrder || businessSelection.length === 0) return;
+    const form = new FormData(event.currentTarget);
+    const neededBy = String(form.get("neededBy") ?? "");
+    const ref = `AF-BIZ-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const now = new Date().toISOString();
+    // Company name, sizes and contact details are only used for this demo screen; they are never stored.
+    const request: PackageRequest = {
+      ref,
+      createdAt: now,
+      emirate: resultEmirate,
+      kind: "business",
+      order: { quantity: businessQuantity, item: resultBusinessOrder.item, ...(neededBy ? { neededBy } : {}) },
+      items: businessSelection.map((brand) => ({ brand, section: "Business order" })),
+      businesses: businessSelection,
+      contactMethod: businessContact,
+      status: 0,
+    };
+    const nextRequests = [request, ...requests];
+    setRequests(nextRequests);
+    writeRequests(nextRequests);
+    const updated = new Map(consents.map((item) => [item.business, item]));
+    for (const business of businessSelection) {
+      if (!updated.get(business)?.granted) updated.set(business, { business, granted: true, updatedAt: now });
+    }
+    const nextConsents = [...updated.values()];
+    setConsents(nextConsents);
+    writeConsents(nextConsents);
+    setBusinessReference(ref);
+    setBusinessStage("done");
+  }
+
   function advanceRequest(ref: string) {
     const next = requests.map((item) => item.ref === ref ? { ...item, status: Math.min(item.status + 1, 3) } : item);
     setRequests(next);
@@ -1176,6 +1278,7 @@ export default function Home() {
       medical: "I need medical insurance",
       retail: "I want to shop for clothes or shoes",
       "school-supplies": "I need school supplies",
+      "business-retail": "I need 20 suits for my company",
       gift: "I want to buy a gift",
       unsupported: "Help me find a service",
     };
@@ -1320,7 +1423,7 @@ export default function Home() {
           </fieldset>
           <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my plan <span aria-hidden="true">↗</span></button></div>
         </form> : recommendations.length > 0 ? <>
-        <p className="results-count" role="status">{isMoving ? `${movingSections.length} steps · ${recommendations.length} Al-Futtaim options for your move` : <>{recommendations.length}{" "}{resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</>}</p>
+        <p className="results-count" role="status">{isMoving ? `${movingSections.length} steps · ${recommendations.length} Al-Futtaim options for your move` : <>{recommendations.length}{" "}{resultNeeds.includes("business-retail") ? recommendations.length === 1 ? "Al-Futtaim store" : "Al-Futtaim stores" : resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</>}</p>
         {isMoving && <div className="plan-tracker">
           <div className="plan-progress" role="progressbar" aria-label="Moving plan progress" aria-valuemin={0} aria-valuemax={movingSections.length} aria-valuenow={movingDoneCount}><span style={{ width: `${movingSections.length ? (movingDoneCount / movingSections.length) * 100 : 0}%` }} /></div>
           <p className="plan-progress-text">{movingDoneCount === movingSections.length && movingSections.length > 0 ? "All steps done. Welcome home." : `${movingDoneCount} of ${movingSections.length} steps done`} · <span>saved in this browser</span></p>
@@ -1361,6 +1464,10 @@ export default function Home() {
           {item.href ? <a className="secondary-button" href={item.href} target="_blank" rel="noreferrer">{item.cta} <span aria-hidden="true">↗</span></a> : <button type="button" className="secondary-button" onClick={() => item.provider && openHandoff(item.provider)}>{item.cta} <span aria-hidden="true">↗</span></button>}
           {isMoving && <button type="button" className={`step-toggle${isDone ? " is-done" : ""}`} aria-pressed={isDone} onClick={() => toggleMovingStep(section)}>{isDone ? `✓ ${section} — done` : `Mark “${section}” as done`}</button>}
         </article>; })}</div>
+        {resultNeeds.includes("business-retail") && recommendations.length > 0 && <div className="package-cta">
+          <div><p className="eyebrow">ONE AL-FUTTAIM · FOR BUSINESS</p><h3>Get one business quote from {recommendations.length} stores</h3><p>Tell us the quantity, sizes and date once. A single concierge asks each store for bulk pricing and comes back with one quote to compare.</p></div>
+          <button type="button" className="primary-button" onClick={openBusinessQuote}>Request a business quote <span aria-hidden="true">↗</span></button>
+        </div>}
         {isMoving && <div className="package-cta">
           <div><p className="eyebrow">ONE AL-FUTTAIM</p><h3>Get one package instead of {packageBusinessCount(recommendations)} separate enquiries</h3><p>Choose what to include and give consent once. A single concierge coordinates offers from each business.</p></div>
           <button type="button" className="primary-button" onClick={openMovingPackage}>Request my move-in package <span aria-hidden="true">↗</span></button>
@@ -1374,7 +1481,7 @@ export default function Home() {
         </div> : <div className="no-match"><span className="no-match-mark">—</span><div><h3>{noMatchTitle}</h3><p>{noMatchDescription} Your selection hasn’t been sent anywhere.</p></div></div>}
         {isMoving && movingStage === "plan" && !movingHasHome && <p className="unmatched-note">{resultEmirate !== "Dubai" ? `The homes verified in this prototype are in Dubai Festival City, so no home in ${resultEmirate} is shown.` : "No verified home matches that bedroom and rent/buy combination, so the home step is left out."}</p>}
         {recommendations.length > 0 && resultNeeds.includes("planning") && <p className="unmatched-note">Broader planning is not connected to a verified option here yet, so we have left it unmatched.</p>}
-        <p className="prototype-disclaimer">{resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
+        <p className="prototype-disclaimer">{resultNeeds.includes("business-retail") ? "Store links open each brand’s UAE online store. Indicative prices come from the brands’ UAE sites and exclude corporate discounts; bulk pricing, sizes and delivery are confirmed by each store. Nothing is ordered or sent." : resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
       </section>}
       </>}
 
@@ -1459,6 +1566,72 @@ export default function Home() {
               </ol>
             </div>
             <button type="button" className="secondary-button" onClick={() => setPackageStage("closed")}>Back to my plan</button>
+          </div>}
+        </section>
+      </div>}
+
+      {businessStage !== "closed" && resultBusinessOrder && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setBusinessStage("closed"); }}>
+        <section className="handoff-modal package-modal" role="dialog" aria-modal="true" aria-labelledby="business-title">
+          <button className="modal-close" type="button" aria-label="Close" onClick={() => setBusinessStage("closed")}>×</button>
+          {businessStage === "form" ? <form onSubmit={submitBusinessQuote}>
+            <p className="eyebrow">DEMO · BUSINESS QUOTE · {resultEmirate.toUpperCase()}</p>
+            <h2 id="business-title">Request a business quote</h2>
+            <p className="modal-copy">One Al-Futtaim concierge asks each store for bulk pricing, sizes and delivery, then comes back with one quote to compare. This is a demo: nothing is sent or stored.</p>
+
+            <fieldset className="package-section">
+              <legend><span>1</span> Your order</legend>
+              <div className="package-fields">
+                <label className="modal-input-label">Quantity<input required type="number" min={1} max={9999} value={businessQuantity || ""} onChange={(event) => setBusinessQuantity(Number(event.target.value))} /></label>
+                <label className="modal-input-label">Item<input readOnly value={resultBusinessOrder.item} /></label>
+              </div>
+              <label className="modal-input-label">Sizes and details <em>(optional)</em><textarea name="sizes" className="package-textarea" rows={3} placeholder="e.g. 20 × size 50, 10 × size 52, 4 × size 54 · navy · logo embroidery" /></label>
+              <label className="modal-input-label">Needed by <em>(optional)</em><input name="neededBy" type="date" /></label>
+            </fieldset>
+
+            <fieldset className="package-section">
+              <legend><span>2</span> Ask these stores</legend>
+              {recommendations.map((item) => <label className="package-item" key={item.brand}>
+                <input type="checkbox" checked={businessSelection.includes(item.brand)} onChange={(event) => setBusinessSelection(event.target.checked ? [...businessSelection, item.brand] : businessSelection.filter((brand) => brand !== item.brand))} />
+                <span><strong>{item.brand}</strong>{item.title}</span>
+              </label>)}
+              {businessSelection.length === 0 && <p className="question-hint">Choose at least one store.</p>}
+            </fieldset>
+
+            <fieldset className="package-section">
+              <legend><span>3</span> Your company and contact</legend>
+              <div className="package-fields">
+                <label className="modal-input-label">Company name<input required name="company" autoComplete="organization" placeholder="Company" /></label>
+                <label className="modal-input-label">Your name<input required name="name" autoComplete="name" placeholder="Name" /></label>
+              </div>
+              <div className="choice-row">{(["Email", "Phone", "WhatsApp"] as const).map((method) => <button type="button" key={method} className={`choice${businessContact === method ? " is-selected" : ""}`} aria-pressed={businessContact === method} onClick={() => setBusinessContact(method)}>{method}</button>)}</div>
+              {businessContact === "Email"
+                ? <label className="modal-input-label">Work email<input required name="email" type="email" autoComplete="email" placeholder="you@company.com" /></label>
+                : <label className="modal-input-label">Mobile number<input required name="phone" type="tel" autoComplete="tel" placeholder="+971 5X XXX XXXX" /></label>}
+            </fieldset>
+
+            <fieldset className="package-section">
+              <legend><span>4</span> Consent</legend>
+              {businessSelection.map((business) => { const remembered = consents.some((item) => item.business === business && item.granted); return <label className="consent-row" key={business}><input required type="checkbox" checked={businessConsents.includes(business)} onChange={(event) => setBusinessConsents(event.target.checked ? [...businessConsents, business] : businessConsents.filter((item) => item !== business))} /><span>I agree that the Al-Futtaim concierge may share my company, contact and order details with <strong>{business}</strong> so they can prepare a quote.{remembered && <em className="consent-remembered"> Already given — manage in My Al-Futtaim.</em>}</span></label>; })}
+              <label className="consent-row"><input required type="checkbox" /><span>I understand this is a prototype and no information will actually be sent.</span></label>
+            </fieldset>
+
+            <button className="primary-button modal-submit" type="submit" disabled={businessSelection.length === 0}>Request quote from {businessSelection.length} {businessSelection.length === 1 ? "store" : "stores"} <span aria-hidden="true">↗</span></button>
+          </form> : <div className="success-state package-success">
+            <span className="success-mark">✓</span>
+            <p className="eyebrow">DEMO ONLY · REF {businessReference}</p>
+            <h2 id="business-title">Business quote requested.</h2>
+            <p>In a live service, one Al-Futtaim concierge would collect bulk prices from each store. Your company and contact details were not sent or stored.</p>
+            <div className="package-summary">
+              <p className="package-step-name">Your request</p>
+              <ul><li><strong>{businessQuantity} {resultBusinessOrder.item}</strong> · {businessSelection.join(", ")}</li></ul>
+              <p className="package-step-name">What would happen next</p>
+              <ol>
+                <li>Your concierge confirms sizes, colours and the delivery date with you by {businessContact === "WhatsApp" ? "WhatsApp" : businessContact.toLowerCase()}.</li>
+                <li>{businessSelection.join(", ")} each send a bulk quote.</li>
+                <li>You compare them in My Al-Futtaim and choose one.</li>
+              </ol>
+            </div>
+            <button type="button" className="secondary-button" onClick={() => setBusinessStage("closed")}>Back to results</button>
           </div>}
         </section>
       </div>}
