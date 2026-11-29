@@ -209,7 +209,18 @@ const propertyOffers: PropertyOffer[] = [
   },
 ];
 
-const vehicleMakes: Exclude<VehicleMake, "Any make">[] = ["Toyota", "Lexus", "Honda", "Volvo", "BYD"];
+function packageBusinessCount(items: Recommendation[]): number {
+  return new Set(items.map(packageBusinessFor)).size;
+}
+
+// The Al-Futtaim business that would receive a package request for a given card.
+function packageBusinessFor(item: Recommendation): string {
+  if (propertyOffers.some((offer) => offer.brand === item.brand)) return "Dubai Festival City";
+  if (item.brand.startsWith("Orient")) return "Orient Insurance";
+  return item.brand;
+}
+
+const vehicleMakes: Exclude<VehicleMake, "Any make">[] =["Toyota", "Lexus", "Honda", "Volvo", "BYD"];
 
 function resolveRequestNeed(
   normalized: string,
@@ -292,6 +303,11 @@ export default function Home() {
   const [movingDone, setMovingDone] = useState<string[]>([]);
   const [savedPlan, setSavedPlan] = useState<SavedMovingPlan | null>(null);
   const [planCopied, setPlanCopied] = useState(false);
+  const [packageStage, setPackageStage] = useState<"closed" | "form" | "done">("closed");
+  const [packageSelection, setPackageSelection] = useState<string[]>([]);
+  const [packageMonths, setPackageMonths] = useState<string[]>([]);
+  const [packageContact, setPackageContact] = useState<"Email" | "Phone" | "WhatsApp">("Email");
+  const [packageReference, setPackageReference] = useState("");
 
   useEffect(() => {
     setSavedPlan(readSavedMovingPlan());
@@ -732,6 +748,8 @@ export default function Home() {
   const movingSections = isMoving ? [...new Set(recommendations.map((item) => item.label.split(" · ")[1]))] : [];
   const movingHasHome = movingSections.includes("Find a home");
   const movingDoneCount = movingSections.filter((section) => movingDone.includes(section)).length;
+  const packageItems = recommendations.filter((item) => packageSelection.includes(item.brand));
+  const packageBusinesses = [...new Set(packageItems.map(packageBusinessFor))];
   const resultsSummary = isMoving
     ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]} · ${carPlanLabels[resultCarPlan]} · ${resultEmirate}`
     : resultNeeds.includes("medical")
@@ -907,6 +925,20 @@ export default function Home() {
     setChatRequest("");
   }
 
+  function openMovingPackage() {
+    // Pre-select every step that isn't ticked off yet; finished steps don't need an offer.
+    setPackageSelection(recommendations.filter((item) => !movingDone.includes(item.label.split(" · ")[1])).map((item) => item.brand));
+    const now = new Date();
+    setPackageMonths(Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() + index, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })));
+    setPackageStage("form");
+  }
+
+  function submitMovingPackage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPackageReference(`AF-MOVE-${Math.random().toString(36).slice(2, 7).toUpperCase()}`);
+    setPackageStage("done");
+  }
+
   async function copyMovingPlan() {
     const lines = [`My move to ${resultEmirate} — Al-Futtaim Personal Concierge`, resultsSummary, ""];
     for (const section of movingSections) {
@@ -1061,6 +1093,7 @@ export default function Home() {
           <div className="plan-progress" role="progressbar" aria-label="Moving plan progress" aria-valuemin={0} aria-valuemax={movingSections.length} aria-valuenow={movingDoneCount}><span style={{ width: `${movingSections.length ? (movingDoneCount / movingSections.length) * 100 : 0}%` }} /></div>
           <p className="plan-progress-text">{movingDoneCount === movingSections.length && movingSections.length > 0 ? "All steps done. Welcome home." : `${movingDoneCount} of ${movingSections.length} steps done`} · <span>saved in this browser</span></p>
           <div className="plan-actions">
+            <button type="button" className="primary-button" onClick={openMovingPackage}>Request my move-in package <span aria-hidden="true">↗</span></button>
             <button type="button" className="secondary-button" onClick={copyMovingPlan}>{planCopied ? "Copied ✓" : "Copy plan to share"}</button>
             <button type="button" className="text-button" onClick={clearMovingPlan}>Clear plan</button>
           </div>
@@ -1095,7 +1128,11 @@ export default function Home() {
               : <p className="availability-note">Availability and service details for {resultEmirate} need confirmation.</p>}
           {item.href ? <a className="secondary-button" href={item.href} target="_blank" rel="noreferrer">{item.cta} <span aria-hidden="true">↗</span></a> : <button type="button" className="secondary-button" onClick={() => item.provider && openHandoff(item.provider)}>{item.cta} <span aria-hidden="true">↗</span></button>}
           {isMoving && <button type="button" className={`step-toggle${isDone ? " is-done" : ""}`} aria-pressed={isDone} onClick={() => toggleMovingStep(section)}>{isDone ? `✓ ${section} — done` : `Mark “${section}” as done`}</button>}
-        </article>; })}</div></> : resultNeeds.includes("planning") ? <div className="next-step-panel">
+        </article>; })}</div>
+        {isMoving && <div className="package-cta">
+          <div><p className="eyebrow">ONE AL-FUTTAIM</p><h3>Get one package instead of {packageBusinessCount(recommendations)} separate enquiries</h3><p>Choose what to include and give consent once. A single concierge coordinates offers from each business.</p></div>
+          <button type="button" className="primary-button" onClick={openMovingPackage}>Request my move-in package <span aria-hidden="true">↗</span></button>
+        </div>}</> : resultNeeds.includes("planning") ? <div className="next-step-panel">
           <div className="no-match"><span className="no-match-mark">↳</span><div><h3>Let’s narrow it down.</h3><p>Choose the area you’d like to explore first. We’ll use it to shape your options.</p></div></div>
           <div className="next-step-options">
             <button type="button" className="secondary-button" onClick={() => chooseNextNeed("property")}>Find a property <span aria-hidden="true">↗</span></button>
@@ -1122,6 +1159,74 @@ export default function Home() {
               <button className="primary-button modal-submit" type="submit">Preview consent <span aria-hidden="true">↗</span></button>
             </form>
           </> : <div className="success-state"><span className="success-mark">✓</span><p className="eyebrow">DEMO ONLY</p><h2 id="handoff-title">Consent preview complete.</h2><p>Your details stayed in this browser and were not sent or stored.</p><button type="button" className="secondary-button" onClick={() => setProvider(null)}>Back to recommendations</button></div>}
+        </section>
+      </div>}
+
+      {packageStage !== "closed" && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPackageStage("closed"); }}>
+        <section className="handoff-modal package-modal" role="dialog" aria-modal="true" aria-labelledby="package-title">
+          <button className="modal-close" type="button" aria-label="Close" onClick={() => setPackageStage("closed")}>×</button>
+          {packageStage === "form" ? <form onSubmit={submitMovingPackage}>
+            <p className="eyebrow">DEMO · MOVE-IN PACKAGE · {resultEmirate.toUpperCase()}</p>
+            <h2 id="package-title">Request your move-in package</h2>
+            <p className="modal-copy">Choose what to include. One Al-Futtaim concierge would coordinate offers from each business and come back to you with a single package to review. This is a demo: nothing is sent or stored.</p>
+
+            <fieldset className="package-section">
+              <legend><span>1</span> Your package</legend>
+              {movingSections.map((section) => <div className="package-step" key={section}>
+                <p className="package-step-name">{section}{movingDone.includes(section) && <span> · already done</span>}</p>
+                {recommendations.filter((item) => item.label.split(" · ")[1] === section).map((item) => <label className="package-item" key={item.brand}>
+                  <input type="checkbox" checked={packageSelection.includes(item.brand)} onChange={(event) => setPackageSelection(event.target.checked ? [...packageSelection, item.brand] : packageSelection.filter((brand) => brand !== item.brand))} />
+                  <span><strong>{item.brand}</strong>{item.title === item.brand ? item.label.split(" · ").slice(2).join(" · ") : item.title}</span>
+                </label>)}
+              </div>)}
+              {packageItems.length === 0 && <p className="question-hint">Choose at least one item to request a package.</p>}
+            </fieldset>
+
+            <fieldset className="package-section">
+              <legend><span>2</span> About your move</legend>
+              <p className="package-answers">{resultsSummary}</p>
+              <div className="package-fields">
+                <label className="modal-input-label">Move-in month<select name="moveMonth" className="package-select" defaultValue={packageMonths[1]}>{packageMonths.map((month) => <option key={month}>{month}</option>)}</select></label>
+                <label className="modal-input-label">Monthly budget for everything <em>(optional)</em><select name="budget" className="package-select" defaultValue="Prefer not to say"><option>Prefer not to say</option><option>Under AED 10,000</option><option>AED 10,000 – 20,000</option><option>AED 20,000 – 35,000</option><option>Over AED 35,000</option></select></label>
+              </div>
+            </fieldset>
+
+            <fieldset className="package-section">
+              <legend><span>3</span> How should the concierge reach you?</legend>
+              <div className="choice-row">{(["Email", "Phone", "WhatsApp"] as const).map((method) => <button type="button" key={method} className={`choice${packageContact === method ? " is-selected" : ""}`} aria-pressed={packageContact === method} onClick={() => setPackageContact(method)}>{method}</button>)}</div>
+              <div className="package-fields">
+                <label className="modal-input-label">Your name<input required name="name" autoComplete="name" placeholder="Name" /></label>
+                {packageContact === "Email"
+                  ? <label className="modal-input-label">Email address<input required name="email" type="email" autoComplete="email" placeholder="you@example.com" /></label>
+                  : <label className="modal-input-label">Mobile number<input required name="phone" type="tel" autoComplete="tel" placeholder="+971 5X XXX XXXX" /></label>}
+              </div>
+            </fieldset>
+
+            <fieldset className="package-section">
+              <legend><span>4</span> Consent</legend>
+              <p className="package-consent-intro">Give consent once, for each business in your package:</p>
+              {packageBusinesses.map((business) => <label className="consent-row" key={business}><input required type="checkbox" /><span>I agree that the Al-Futtaim concierge may share my name, contact details and move details with <strong>{business}</strong> so they can prepare an offer.</span></label>)}
+              <label className="consent-row"><input required type="checkbox" /><span>I understand this is a prototype and no information will actually be sent.</span></label>
+            </fieldset>
+
+            <button className="primary-button modal-submit" type="submit" disabled={packageItems.length === 0}>Request package from {packageBusinesses.length} {packageBusinesses.length === 1 ? "business" : "businesses"} <span aria-hidden="true">↗</span></button>
+          </form> : <div className="success-state package-success">
+            <span className="success-mark">✓</span>
+            <p className="eyebrow">DEMO ONLY · REF {packageReference}</p>
+            <h2 id="package-title">Package request previewed.</h2>
+            <p>In a live service, one Al-Futtaim concierge would coordinate this request. Your details stayed in this browser and were not sent or stored.</p>
+            <div className="package-summary">
+              <p className="package-step-name">Included in your package</p>
+              <ul>{packageItems.map((item) => <li key={item.brand}><strong>{item.brand}</strong> · {item.label.split(" · ")[1]}</li>)}</ul>
+              <p className="package-step-name">What would happen next</p>
+              <ol>
+                <li>A single concierge contacts you by {packageContact === "WhatsApp" ? packageContact : packageContact.toLowerCase()} to confirm your move details.</li>
+                <li>{packageBusinesses.join(", ")} each prepare their own offer.</li>
+                <li>You receive one combined package to review, and choose what to accept.</li>
+              </ol>
+            </div>
+            <button type="button" className="secondary-button" onClick={() => setPackageStage("closed")}>Back to my plan</button>
+          </div>}
         </section>
       </div>}
     </main>
