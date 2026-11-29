@@ -231,6 +231,24 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 .offer-sources p{margin:8px 0 6px;color:var(--muted);line-height:1.55}
 .offer-sources ul{margin:0;padding-left:17px;line-height:1.7}
 .offer-sources a{color:var(--green)}
+.offer-line-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.offer-line-head .choice-row{flex:none}
+.offer-line-head .choice{min-height:28px;padding:0 10px;font-size:10px}
+.offer-line.is-skipped .offer-line-title,.offer-line.is-skipped ul,.offer-line.is-skipped .offer-estimate{opacity:.45}
+.offer-line-auto{flex:none;padding:5px 7px;background:#f6f6f3;color:var(--muted);font-size:9px}
+.offer-first-year{margin-top:4px!important;color:var(--ink)!important;font-size:12px!important}
+.offer-first-year strong{font-size:14px}
+.plan-estimate{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 9px;margin:0 0 12px;padding:8px 10px;background:#f7f4ef;border-left:2px solid var(--clay)}
+.plan-estimate span{color:#8a5b48;font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.plan-estimate strong{color:var(--ink);font-size:13px}
+.plan-estimate em{flex-basis:100%;color:var(--muted);font-size:10px;font-style:normal;line-height:1.45}
+.plan-estimate em.is-over{color:#a0503a;font-weight:600}
+.plan-estimate em.is-within{color:var(--green);font-weight:600}
+.plan-estimate.is-empty{border-left-color:#c4ccc5;background:#f6f6f3}
+.plan-estimate.is-empty em{flex-basis:auto}
+.plan-done-note{grid-column:1/-1;margin:0;color:var(--muted);font-size:10px}
+.consent-all{padding:9px 11px;border:1px solid #c6d4c8;background:var(--mint)}
+@media(max-width:600px){.offer-line-head{flex-direction:column}}
 .offer-footer{position:sticky;bottom:-35px;display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px -35px -1px;padding:14px 35px;border-top:1px solid var(--line);background:var(--paper)}
 .offer-footer p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
 .offer-footer strong{color:var(--ink)}

@@ -22,7 +22,19 @@ export type MovingAnswers = {
   childAges?: AgeGroup[];
   rentalMonths?: number;
   timing?: MoveTiming;
+  rentBudget?: number; // annual rent budget in AED; 0 or missing = not sure
+  furnished?: Furnishing;
 };
+
+export type Furnishing = "furnished" | "unfurnished" | "unsure";
+export const furnishingLabels: Record<Furnishing, string> = { unfurnished: "Unfurnished", furnished: "Furnished", unsure: "Not sure yet" };
+export const rentBudgetOptions = [100_000, 150_000, 200_000, 300_000, 0]; // 0 = not sure
+
+// Typical one-off and yearly costs of renting in Dubai on top of the rent (Property Finder, Gulf News,
+// Khaleej Times 2025–26): security deposit 5% (10% furnished), agency fee up to 5% + VAT (often not charged
+// when renting directly from a developer), Ejari ~AED 220, DEWA deposit AED 2,000 (apartment) + ~AED 130
+// activation, and a 5% housing fee a year collected through DEWA.
+export const rentingCosts = { depositPct: 5, depositFurnishedPct: 10, agencyPct: 5.25, ejari: 220, dewaDeposit: 2_000, dewaActivation: 130, housingFeePct: 5 };
 
 // Older saved plans may hold "buy" (used car) and no new fields; normalise them in one place.
 export function carPlanOf(answers?: Pick<MovingAnswers, "carPlan">): Exclude<CarPlan, "buy"> {
@@ -46,7 +58,8 @@ export type PackageRequest = {
   // The move answers at the time of the request, used to describe what each offer would cover.
   answers?: MovingAnswers;
   // Set once the customer has reviewed the combined offer.
-  decision?: { accepted: string[]; decidedAt: string };
+  // accepted: businesses; acceptedItems: the individual options (e.g. one home of two). Older decisions only have accepted.
+  decision?: { accepted: string[]; acceptedItems?: string[]; decidedAt: string };
   // "business" requests are bulk retail orders (e.g. 34 suits for a company); missing means a move-in package.
   kind?: "moving" | "business" | "car";
   order?: BusinessOrder;

@@ -2,12 +2,13 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AgeGroup, BusinessOrder, CarPlan, ConsentRecord, businessUnitPrices, Household, MoveTiming, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
+  AgeGroup, BusinessOrder, CarPlan, ConsentRecord, Furnishing, businessUnitPrices, furnishingLabels, rentBudgetOptions, Household, MoveTiming, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
   ageGroupLabels, alFuttaimSchools, carPlanLabels, carPlanOf, childAgesOf, clearAllConciergeData, movingNewCars, rentalMonthOptions, schoolLabels, timingLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
   writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
 import CarJourney from "./car-journey";
+import { describeOfferLine, formatEstimate, rentingCostLines } from "./offer-estimates";
 import { CarAnswers, CarBody, CarFuel } from "./car-journey-data";
 
 type Need = "moving" | "business-retail" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
@@ -40,6 +41,7 @@ type SearchCriteria = {
   childAges?: AgeGroup[];
   rentalMonths?: number;
   timing?: MoveTiming;
+  furnished?: Furnishing;
 };
 
 type Recommendation = {
@@ -370,6 +372,7 @@ export default function Home() {
   const resultChildAgesKey = childAgesOf({ children: resultChildren, childAges: submittedSearch?.childAges }).join(",");
   const resultRentalMonths = submittedSearch?.rentalMonths ?? 3;
   const resultTiming: MoveTiming = submittedSearch?.timing ?? "unsure";
+  const resultFurnished: Furnishing = submittedSearch?.furnished ?? "unsure";
   useEffect(() => {
     if (showResults && searchCount > 0) {
       resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -428,11 +431,13 @@ export default function Home() {
           brand: "IKEA",
           provider: "IKEA",
           label: "Home furnishing",
-          title: resultHousehold === "family" ? "Furnish a family home, kids’ rooms included" : "Furnish your new home room by room",
-          description: resultHousehold === "family"
+          title: resultFurnished === "furnished" ? "Finishing touches for a furnished home" : resultHousehold === "family" ? "Furnish a family home, kids’ rooms included" : "Furnish your new home room by room",
+          description: resultFurnished === "furnished"
+            ? "Your home comes furnished, so this is just the extras: bedding, kitchenware, storage and decor. Product selection and availability need confirmation with IKEA."
+            : resultHousehold === "family"
             ? "Beds, storage, children’s rooms and kitchen basics for a family setting up from scratch. Product selection and availability need confirmation with IKEA."
             : "Beds, sofas, storage and kitchen basics for a home you are setting up from scratch. Product selection and availability need confirmation with IKEA.",
-          reason: `Moving to ${resultEmirate} · ${householdLabels[resultHousehold].toLowerCase()}`,
+          reason: `Moving to ${resultEmirate} · ${householdLabels[resultHousehold].toLowerCase()}${resultFurnished !== "unsure" ? ` · ${furnishingLabels[resultFurnished].toLowerCase()} home` : ""}`,
           tag: "Concept recommendation",
           cta: "Preview IKEA handoff",
           note: `Availability and delivery to ${resultEmirate} need confirmation with IKEA.`,
@@ -551,6 +556,9 @@ export default function Home() {
           note: "Requirements depend on your visa and employer. Orient confirms plan benefits, eligibility and premiums.",
         },
       });
+      // Order by what to sort out first: medical cover (needed for residency visas), then home, school and car.
+      const sectionOrder = ["Get covered", "Find a home", "Find a school", "Get around", "Furnish it", "Move-in essentials", "Settle the kids in"];
+      steps.sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section));
       const sectionNumbers = new Map<string, number>();
       for (const { section } of steps) if (!sectionNumbers.has(section)) sectionNumbers.set(section, sectionNumbers.size + 1);
       return steps.map(({ section, item }) => ({ ...item, label: `Step ${sectionNumbers.get(section)} · ${section} · ${item.label}` }));
@@ -764,7 +772,7 @@ export default function Home() {
       });
     }
     return matches;
-  }, [resultBusinessOrder, businessOrderText, resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
+  }, [resultFurnished, resultBusinessOrder, businessOrderText, resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
 
   const noMatchTitle = resultNeeds.includes("medical")
     ? "No medical insurance referral is available."
@@ -1064,6 +1072,13 @@ export default function Home() {
         childAges: Array.from({ length: children }, (_, index) => ageNumbers[index] !== undefined ? toAgeGroup(ageNumbers[index]) : "5-10"),
         rentalMonths,
         timing,
+        // "rent budget 150k", "budget of AED 200,000", "up to 120k a year"
+        rentBudget: (() => {
+          const match = homeText.match(/\b(?:rent(?:al)?\s+)?(?:budget|up to|max(?:imum)?|under)\s*(?:of\s*)?(?:aed\s*)?([\d,]+(?:\.\d+)?)\s*(k|m)?\b/);
+          const value = match ? Math.round(Number(match[1].replace(/,/g, "")) * (match[2] === "k" ? 1_000 : match[2] === "m" ? 1_000_000 : 1)) : 0;
+          return value >= 20_000 && value <= 2_000_000 ? value : 0;
+        })(),
+        furnished: /\bunfurnished\b/.test(normalized) ? "unfurnished" : /\bfurnished\b/.test(normalized) ? "furnished" : "unsure",
       });
       setMovingDone([]);
       setMovingStage("questions");
@@ -1092,6 +1107,7 @@ export default function Home() {
       children: answers.children ?? 1,
       childAges: childAgesOf(answers),
       rentalMonths: answers.rentalMonths ?? 3,
+      furnished: answers.furnished ?? "unsure",
       timing: answers.timing ?? "unsure",
     };
     setMovingDraft(answers);
@@ -1223,8 +1239,8 @@ export default function Home() {
     writeRequests(next);
   }
 
-  function decideRequest(ref: string, accepted: string[]) {
-    const next = requests.map((item) => item.ref === ref ? { ...item, decision: { accepted, decidedAt: new Date().toISOString() } } : item);
+  function decideRequest(ref: string, accepted: string[], acceptedItems: string[]) {
+    const next = requests.map((item) => item.ref === ref ? { ...item, decision: { accepted, acceptedItems, decidedAt: new Date().toISOString() } } : item);
     setRequests(next);
     writeRequests(next);
   }
@@ -1442,8 +1458,19 @@ export default function Home() {
             <div className="choice-row">{(["rent", "buy"] as const).map((intent) => <button type="button" key={intent} className={`choice${movingDraft.intent === intent ? " is-selected" : ""}`} aria-pressed={movingDraft.intent === intent} onClick={() => setMovingDraft({ ...movingDraft, intent })}>{intent === "rent" ? "Rent" : "Buy"}</button>)}</div>
           </fieldset>
           <fieldset className="question-group">
-            <legend><span>4</span> How many bedrooms?</legend>
+            <legend><span>4</span> Your home</legend>
+            <p className="question-sub is-first">How many bedrooms?</p>
             <div className="choice-row">{["Any", "1", "2", "3", "4"].map((bedrooms) => <button type="button" key={bedrooms} className={`choice${movingDraft.bedrooms === bedrooms ? " is-selected" : ""}`} aria-pressed={movingDraft.bedrooms === bedrooms} onClick={() => setMovingDraft({ ...movingDraft, bedrooms })}>{bedrooms === "Any" ? "Not sure" : bedrooms === "4" ? "4+" : bedrooms}</button>)}</div>
+            {movingDraft.intent === "rent" && <>
+              <p className="question-sub">Annual rent budget</p>
+              <div className="choice-row">
+                {rentBudgetOptions.map((budget) => <button type="button" key={budget} className={`choice${(movingDraft.rentBudget ?? 0) === budget ? " is-selected" : ""}`} aria-pressed={(movingDraft.rentBudget ?? 0) === budget} onClick={() => setMovingDraft({ ...movingDraft, rentBudget: budget })}>{budget === 0 ? "Not sure" : `Up to AED ${(budget / 1000).toLocaleString("en-AE")}k`}</button>)}
+                {movingDraft.rentBudget && !rentBudgetOptions.includes(movingDraft.rentBudget) ? <button type="button" className="choice is-selected" aria-pressed>{`Up to AED ${movingDraft.rentBudget.toLocaleString("en-AE")}`}</button> : null}
+              </div>
+            </>}
+            <p className="question-sub">Will the home be furnished?</p>
+            <div className="choice-row">{(Object.keys(furnishingLabels) as Furnishing[]).map((furnished) => <button type="button" key={furnished} className={`choice${(movingDraft.furnished ?? "unsure") === furnished ? " is-selected" : ""}`} aria-pressed={(movingDraft.furnished ?? "unsure") === furnished} onClick={() => setMovingDraft({ ...movingDraft, furnished })}>{furnishingLabels[furnished]}</button>)}</div>
+            {movingDraft.household === "family" && movingDraft.bedrooms !== "Any" && Number(movingDraft.bedrooms) < (movingDraft.children ?? 1) && <p className="question-hint">Tip: with {movingDraft.children} children, many families look at {Math.min((movingDraft.children ?? 1) + 1, 4)} bedrooms.</p>}
           </fieldset>
           <fieldset className="question-group">
             <legend><span>5</span> Who’s moving?</legend>
@@ -1477,6 +1504,7 @@ export default function Home() {
         {isMoving && <div className="plan-tracker">
           <div className="plan-progress" role="progressbar" aria-label="Moving plan progress" aria-valuemin={0} aria-valuemax={movingSections.length} aria-valuenow={movingDoneCount}><span style={{ width: `${movingSections.length ? (movingDoneCount / movingSections.length) * 100 : 0}%` }} /></div>
           <p className="plan-progress-text">{movingDoneCount === movingSections.length && movingSections.length > 0 ? "All steps done. Welcome home." : `${movingDoneCount} of ${movingSections.length} steps done`} · <span>saved in this browser</span></p>
+          <p className="plan-done-note">Steps you mark as done are left out of your move-in package. Untick them to include them again.</p>
           <div className="plan-actions">
             <button type="button" className="primary-button" onClick={openMovingPackage}>Request my move-in package <span aria-hidden="true">↗</span></button>
             <button type="button" className="secondary-button" onClick={copyMovingPlan}>{planCopied ? "Copied ✓" : "Copy plan to share"}</button>
@@ -1487,6 +1515,20 @@ export default function Home() {
           <div className="recommendation-top"><span className="provider-wordmark">{item.brand}</span><span className="concept-tag">{item.tag}</span></div>
           <p className="recommendation-label">{item.label}</p><h3>{item.title}</h3><p className="recommendation-description">{item.description}</p>
           {item.price && <p className="vehicle-price">{item.price}<span> · listed starting price</span></p>}
+          {isMoving && (() => {
+            // Same market estimate as the combined offer, shown up front on the plan card.
+            const line = describeOfferLine({ brand: item.brand, section }, movingDraft);
+            if (!line.estimate) return line.noEstimate ? <p className="plan-estimate is-empty"><span>Market estimate</span><em>{line.noEstimate}</em></p> : null;
+            const isRent = section === "Find a home" && movingDraft.intent === "rent";
+            const budget = movingDraft.rentBudget ?? 0;
+            const costs = isRent ? rentingCostLines(line.estimate, movingDraft.furnished === "furnished")[0].estimate : undefined;
+            return <p className="plan-estimate">
+              <span>Market estimate</span>
+              <strong>{formatEstimate(line.estimate)}</strong>
+              {costs && <em>Plus about {formatEstimate(costs)} in move-in costs (deposit, Ejari, DEWA, agency fee)</em>}
+              {isRent && budget > 0 && <em className={line.estimate.low > budget ? "is-over" : "is-within"}>{line.estimate.low > budget ? `Typical rent here is above your budget of AED ${budget.toLocaleString("en-AE")}` : line.estimate.high <= budget ? "Within your rent budget" : `Partly within your budget of AED ${budget.toLocaleString("en-AE")}`}</em>}
+            </p>;
+          })()}
           <div className="match-reason"><span className="match-icon">↳</span><span><strong>Why this appeared</strong>{item.reason}</span></div>
           {item.note
             ? <p className="availability-note">{item.note}</p>
@@ -1512,7 +1554,7 @@ export default function Home() {
               ? <p className="availability-note">Unit-level availability and prices can change. Check the official property page for current details.</p>
               : <p className="availability-note">Availability and service details for {resultEmirate} need confirmation.</p>}
           {item.href ? <a className="secondary-button" href={item.href} target="_blank" rel="noreferrer">{item.cta} <span aria-hidden="true">↗</span></a> : <button type="button" className="secondary-button" onClick={() => item.provider && openHandoff(item.provider)}>{item.cta} <span aria-hidden="true">↗</span></button>}
-          {isMoving && <button type="button" className={`step-toggle${isDone ? " is-done" : ""}`} aria-pressed={isDone} onClick={() => toggleMovingStep(section)}>{isDone ? `✓ ${section} — done` : `Mark “${section}” as done`}</button>}
+          {isMoving && <button type="button" className={`step-toggle${isDone ? " is-done" : ""}`} aria-pressed={isDone} onClick={() => toggleMovingStep(section)}>{isDone ? `✓ ${section} — done (not in your package)` : `Mark “${section}” as done`}</button>}
         </article>; })}</div>
         {resultNeeds.includes("business-retail") && recommendations.length > 0 && <div className="package-cta">
           <div><p className="eyebrow">ONE AL-FUTTAIM · FOR BUSINESS</p><h3>Get one business quote from {recommendations.length} stores</h3><p>Tell us the quantity, sizes and date once. A single concierge asks each store for bulk pricing and comes back with one quote to compare.</p></div>
@@ -1576,9 +1618,7 @@ export default function Home() {
               <legend><span>2</span> About your move</legend>
               <p className="package-answers">{resultsSummary}</p>
               <div className="package-fields">
-                <label className="modal-input-label">Move-in month<select name="moveMonth" className="package-select" defaultValue={packageMonths[{ soon: 0, "1-3": 2, "3-6": 4, unsure: 1 }[resultTiming]]}>{packageMonths.map((month) => <option key={month}>{month}</option>)}</select></label>
-                <label className="modal-input-label">Monthly budget for everything <em>(optional)</em><select name="budget" className="package-select" defaultValue="Prefer not to say"><option>Prefer not to say</option><option>Under AED 10,000</option><option>AED 10,000 – 20,000</option><option>AED 20,000 – 35,000</option><option>Over AED 35,000</option></select></label>
-              </div>
+                <label className="modal-input-label">Move-in month<select name="moveMonth" className="package-select" defaultValue={packageMonths[{ soon: 0, "1-3": 2, "3-6": 4, unsure: 1 }[resultTiming]]}>{packageMonths.map((month) => <option key={month}>{month}</option>)}</select></label>              </div>
             </fieldset>
 
             <fieldset className="package-section">
@@ -1595,6 +1635,7 @@ export default function Home() {
             <fieldset className="package-section">
               <legend><span>4</span> Consent</legend>
               <p className="package-consent-intro">Give consent once, for each business in your package:</p>
+              <label className="consent-row consent-all"><input type="checkbox" checked={packageBusinesses.length > 0 && packageBusinesses.every((business) => packageConsents.includes(business))} onChange={(event) => setPackageConsents(event.target.checked ? [...new Set([...packageConsents, ...packageBusinesses])] : packageConsents.filter((item) => !packageBusinesses.includes(item)))} /><span><strong>Agree for all {packageBusinesses.length} businesses listed below</strong></span></label>
               {packageBusinesses.map((business) => { const remembered = consents.some((item) => item.business === business && item.granted); return <label className="consent-row" key={business}><input required type="checkbox" checked={packageConsents.includes(business)} onChange={(event) => setPackageConsents(event.target.checked ? [...packageConsents, business] : packageConsents.filter((item) => item !== business))} /><span>I agree that the Al-Futtaim concierge may share my name, contact details and move details with <strong>{business}</strong> so they can prepare an offer.{remembered && <em className="consent-remembered"> Already given — manage in My Al-Futtaim.</em>}</span></label>; })}
               <label className="consent-row"><input required type="checkbox" /><span>I understand this is a prototype and no information will actually be sent.</span></label>
             </fieldset>
