@@ -2,8 +2,8 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CarPlan, ConsentRecord, Household, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord,
-  carPlanLabels, clearAllConciergeData, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
+  CarPlan, ConsentRecord, Household, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
+  alFuttaimSchools, carPlanLabels, clearAllConciergeData, schoolLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
   writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
@@ -31,6 +31,8 @@ type SearchCriteria = {
   giftCategory?: GiftCategory;
   household?: Household;
   carPlan?: CarPlan;
+  school?: SchoolChoice;
+  children?: number;
 };
 
 type Recommendation = {
@@ -324,6 +326,8 @@ export default function Home() {
   const resultGiftCategory = submittedSearch?.giftCategory ?? "all";
   const resultHousehold = submittedSearch?.household ?? "solo";
   const resultCarPlan = submittedSearch?.carPlan ?? "rent";
+  const resultSchool: SchoolChoice = resultHousehold === "family" ? submittedSearch?.school ?? "either" : "none";
+  const resultChildren = submittedSearch?.children ?? 1;
   useEffect(() => {
     if (showResults && searchCount > 0) {
       resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -351,6 +355,26 @@ export default function Home() {
               href: offer.href,
               cta: `View ${offer.brand}`,
               note: "Unit-level availability and prices can change. Check the official property page for current details.",
+            },
+          });
+        }
+      }
+      if (resultSchool !== "none") {
+        // Both Al-Futtaim schools are in Dubai Festival City; show them for any emirate so families can weigh the commute.
+        const childText = `${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"}`;
+        for (const school of alFuttaimSchools.filter((item) => resultSchool === "either" || item.curriculum === resultSchool)) {
+          steps.push({
+            section: "Find a school",
+            item: {
+              brand: school.brand,
+              label: school.label,
+              title: `A school place at ${school.brand}`,
+              description: school.description,
+              reason: `Moving to ${resultEmirate} · ${resultSchool === "either" ? "British or American curriculum" : schoolLabels[resultSchool]} · ${childText}`,
+              tag: "Al-Futtaim Education Foundation",
+              href: school.href,
+              cta: `View ${school.brand}`,
+              note: `Places, admission dates and fees by year group are confirmed by the school.${resultEmirate !== "Dubai" ? " The campus is in Dubai Festival City, Dubai." : ""}`,
             },
           });
         }
@@ -650,7 +674,7 @@ export default function Home() {
       });
     }
     return matches;
-  }, [resultBedroomPreference, resultCarPlan, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
+  }, [resultBedroomPreference, resultCarPlan, resultChildren, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
 
   const noMatchTitle = resultNeeds.includes("medical")
     ? "No medical insurance referral is available."
@@ -748,7 +772,7 @@ export default function Home() {
   const packageItems = recommendations.filter((item) => packageSelection.includes(item.brand));
   const packageBusinesses = [...new Set(packageItems.map(packageBusinessFor))];
   const resultsSummary = isMoving
-    ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]} · ${carPlanLabels[resultCarPlan]} · ${resultEmirate}`
+    ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]}${resultSchool !== "none" ? ` · School: ${resultSchool === "either" ? "British or American" : schoolLabels[resultSchool].replace(" curriculum", "")}, ${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"}` : ""} · ${carPlanLabels[resultCarPlan]} · ${resultEmirate}`
     : resultNeeds.includes("medical")
     ? `${resultMedicalCover === "not-sure" ? "Individual or family" : resultMedicalCover === "family" ? "Family" : "Individual"} medical cover · ${resultEmirate}`
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
@@ -887,12 +911,20 @@ export default function Home() {
       const carPlan: CarPlan = /\b(?:buy|purchase)\b.{0,20}\b(?:car|vehicle)\b/.test(normalized)
         ? "buy"
         : /\bno car\b|\bwithout a car\b|\bdon'?t need a car\b/.test(normalized) ? "none" : "rent";
+      const school: SchoolChoice = /\bbritish\b|\buk curriculum\b|\bgcse\b|\ba[- ]?levels?\b/.test(normalized)
+        ? "british"
+        : /\bamerican\b|\bus curriculum\b/.test(normalized) ? "american" : "either";
+      const childMatch = normalized.match(/\b(\d|one|two|three|four|five)\s+(?:kids?|children|child|sons?|daughters?)\b/);
+      const childWords: Record<string, number> = { one: 1, two: 2, three: 3, four: 3, five: 3 };
+      const children = childMatch ? Math.min(Number(childMatch[1]) || childWords[childMatch[1]] || 1, 3) : /\bkids\b|\bchildren\b/.test(normalized) ? 2 : 1;
       setMovingDraft({
         emirate: search.emirate,
         intent: inferredPropertyIntent === "buy" ? "buy" : "rent",
         bedrooms: requestedBedrooms === null ? "Any" : String(Math.min(requestedBedrooms, 4)),
         household,
         carPlan,
+        school,
+        children,
       });
       setMovingDone([]);
       setMovingStage("questions");
@@ -917,6 +949,8 @@ export default function Home() {
       retailCategory,
       household: answers.household,
       carPlan: answers.carPlan,
+      school: answers.school ?? "either",
+      children: answers.children ?? 1,
     };
     setMovingDraft(answers);
     setEmirate(answers.emirate);
@@ -1206,8 +1240,17 @@ export default function Home() {
             <legend><span>4</span> Who’s moving?</legend>
             <div className="choice-row">{(Object.keys(householdLabels) as Household[]).map((household) => <button type="button" key={household} className={`choice${movingDraft.household === household ? " is-selected" : ""}`} aria-pressed={movingDraft.household === household} onClick={() => setMovingDraft({ ...movingDraft, household })}>{householdLabels[household]}</button>)}</div>
           </fieldset>
+          {movingDraft.household === "family" && <fieldset className="question-group">
+            <legend><span>5</span> School for the children?</legend>
+            <div className="choice-row">{(Object.keys(schoolLabels) as SchoolChoice[]).map((school) => <button type="button" key={school} className={`choice${(movingDraft.school ?? "either") === school ? " is-selected" : ""}`} aria-pressed={(movingDraft.school ?? "either") === school} onClick={() => setMovingDraft({ ...movingDraft, school })}>{schoolLabels[school]}</button>)}</div>
+            {(movingDraft.school ?? "either") !== "none" && <>
+              <p className="question-sub">How many children need a place?</p>
+              <div className="choice-row">{[1, 2, 3].map((children) => <button type="button" key={children} className={`choice${(movingDraft.children ?? 1) === children ? " is-selected" : ""}`} aria-pressed={(movingDraft.children ?? 1) === children} onClick={() => setMovingDraft({ ...movingDraft, children })}>{children === 3 ? "3+" : children}</button>)}</div>
+            </>}
+            <p className="question-hint">Al-Futtaim runs two schools in Dubai Festival City: Deira International School (British &amp; IB) and Universal American School (American &amp; IB).</p>
+          </fieldset>}
           <fieldset className="question-group">
-            <legend><span>5</span> Will you need a car?</legend>
+            <legend><span>{movingDraft.household === "family" ? 6 : 5}</span> Will you need a car?</legend>
             <div className="choice-row">{(Object.keys(carPlanLabels) as CarPlan[]).map((carPlan) => <button type="button" key={carPlan} className={`choice${movingDraft.carPlan === carPlan ? " is-selected" : ""}`} aria-pressed={movingDraft.carPlan === carPlan} onClick={() => setMovingDraft({ ...movingDraft, carPlan })}>{carPlanLabels[carPlan]}</button>)}</div>
           </fieldset>
           <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my plan <span aria-hidden="true">↗</span></button></div>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, carPlanLabels, householdLabels, requestStatuses } from "./concierge-store";
+import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, alFuttaimSchools, carPlanLabels, householdLabels, requestStatuses, schoolLabels } from "./concierge-store";
 
 type Props = {
   savedPlan: SavedMovingPlan | null;
@@ -29,7 +29,8 @@ function formatDate(iso: string) {
 // They are NOT Al-Futtaim prices or quotes: they only give the demo a realistic sense of scale.
 type Period = "one-off" | "year" | "month";
 type Estimate = { low: number; high: number; period: Period; basis: string };
-type OfferLine = { title: string; covers: string[]; estimate?: Estimate; noEstimate?: string };
+// group: lines in the same group are alternatives (two homes, two schools); the total counts the first accepted one.
+type OfferLine = { title: string; covers: string[]; estimate?: Estimate; noEstimate?: string; group?: string; alternativeNote?: string };
 type OfferPart = { business: string; lines: OfferLine[] };
 
 const periodLabels: Record<Period, string> = { "one-off": "one-off", year: "per year", month: "per month" };
@@ -45,6 +46,8 @@ const marketSources = [
   { label: "ArabWheels — UAE car insurance cost 2026", href: "https://www.arabwheels.ae/blog/uae-car-insurance-cost-2026/" },
   { label: "Pacific Prime — UAE family health insurance 2026", href: "https://www.pacificprime.com/blog/dubai-insurance-uae-family-health-insurance.html" },
   { label: "Shory — UAE medical insurance prices", href: "https://www.shory.com/individual-health-insurance/blog/uae-medical-insurance-prices-real-costs-that-most-expats-dont-know" },
+  { label: "Deira International School — fees and payments (2025–26)", href: "https://www.disdubai.ae/fees-and-payments-dis" },
+  { label: "Universal American School — fees (via doris.school)", href: "https://www.doris.school/schools/united-arab-emirates/universal-american-school" },
 ];
 
 function rentEstimate(bedrooms?: string): Estimate {
@@ -79,8 +82,13 @@ function formatEstimate(estimate: Pick<Estimate, "low" | "high" | "period">) {
 
 function estimateTotals(parts: OfferPart[]) {
   const totals: Partial<Record<Period, { low: number; high: number }>> = {};
+  const countedGroups = new Set<string>();
   for (const part of parts) for (const line of part.lines) {
     if (!line.estimate) continue;
+    if (line.group) {
+      if (countedGroups.has(line.group)) continue;
+      countedGroups.add(line.group);
+    }
     const total = totals[line.estimate.period] ?? { low: 0, high: 0 };
     total.low += line.estimate.low;
     total.high += line.estimate.high;
@@ -113,6 +121,18 @@ function describeOfferLine(item: { brand: string; section: string }, answers?: M
     }
     return { title: `Rental of a ${bedrooms}home at ${item.brand}`, covers: ["Available units and floor plans", "Annual rent, payment terms and move-in date"], estimate: rentEstimate(answers?.bedrooms) };
   }
+  if (item.section === "Find a school") {
+    const school = alFuttaimSchools.find((entry) => entry.brand === item.brand);
+    const children = answers?.children ?? 1;
+    const childText = `${children === 3 ? "3+" : children} ${children === 1 ? "child" : "children"}`;
+    return {
+      title: `School places for ${childText} at ${item.brand}`,
+      covers: ["Availability by year group and start date", "Admission assessment", "Transport, uniform and meals (charged separately)"],
+      ...(school
+        ? { estimate: { low: school.feeLow * children, high: school.feeHigh * children, period: "year" as const, basis: `Published 2025–26 tuition per child (AED ${formatAed(school.feeLow)}–${formatAed(school.feeHigh)}) × ${childText}; actual fees depend on each child’s year group` } }
+        : {}),
+    };
+  }
   switch (item.brand) {
     case "IKEA": return { title: `Furniture for your ${bedrooms}home`, covers: ["Room-by-room furniture selection", family ? "Children’s rooms and storage" : "Storage and kitchen basics", "Delivery and assembly options"], estimate: furnitureEstimate(answers?.bedrooms) };
     case "ACE": return { title: "Move-in essentials kit", covers: ["Tools and hardware for assembling and hanging", "Cleaning and everyday essentials"], estimate: { low: 1_000, high: 2_500, period: "one-off", basis: "Typical small household essentials when setting up a Dubai home" } };
@@ -133,19 +153,17 @@ function describeOfferLine(item: { brand: string; section: string }, answers?: M
 
 function offerParts(request: PackageRequest): OfferPart[] {
   const parts = new Map<string, OfferPart>();
-  let homeEstimated = false;
+  // Homes are alternatives to each other, and so are schools: count each kind's market range once.
+  const estimatedAlternatives = new Set<string>();
   for (const item of request.items) {
     const business = businessForItem(item);
     if (!request.businesses.includes(business)) continue;
     const part = parts.get(business) ?? { business, lines: [] };
     const line = describeOfferLine(item, request.answers);
-    // Two homes are alternatives, not both: count the market range once.
-    if (item.section === "Find a home" && line.estimate) {
-      if (homeEstimated) {
-        line.noEstimate = "Alternative home — same market range as above, not added to the total";
-        delete line.estimate;
-      }
-      homeEstimated = true;
+    if ((item.section === "Find a home" || item.section === "Find a school") && line.estimate) {
+      line.group = item.section;
+      if (estimatedAlternatives.has(item.section)) line.alternativeNote = `Alternative ${item.section === "Find a home" ? "home" : "school"} — only one is counted in the total`;
+      estimatedAlternatives.add(item.section);
     }
     part.lines.push(line);
     parts.set(business, part);
@@ -209,7 +227,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
               <div>
                 <p className="recommendation-label">Moving home · {savedPlan.answers.emirate}</p>
                 <h3>Your move to {savedPlan.answers.emirate}</h3>
-                <p className="my-af-meta">{savedPlan.answers.intent === "buy" ? "Buy" : "Rent"} · {savedPlan.answers.bedrooms === "Any" ? "Any bedrooms" : `${savedPlan.answers.bedrooms} bedroom${savedPlan.answers.bedrooms === "1" ? "" : "s"}`} · {householdLabels[savedPlan.answers.household]} · {carPlanLabels[savedPlan.answers.carPlan]}</p>
+                <p className="my-af-meta">{savedPlan.answers.intent === "buy" ? "Buy" : "Rent"} · {savedPlan.answers.bedrooms === "Any" ? "Any bedrooms" : `${savedPlan.answers.bedrooms} bedroom${savedPlan.answers.bedrooms === "1" ? "" : "s"}`} · {householdLabels[savedPlan.answers.household]}{savedPlan.answers.household === "family" && savedPlan.answers.school && savedPlan.answers.school !== "none" ? ` · ${schoolLabels[savedPlan.answers.school] === "Not sure yet" ? "British or American school" : schoolLabels[savedPlan.answers.school]}` : ""} · {carPlanLabels[savedPlan.answers.carPlan]}</p>
                 <p className="my-af-meta">{savedPlan.done.length} {savedPlan.done.length === 1 ? "step" : "steps"} done{savedPlan.done.length > 0 ? `: ${savedPlan.done.join(", ")}` : ""}</p>
               </div>
               <button type="button" className="secondary-button" onClick={onContinuePlan}>Continue plan <span aria-hidden="true">↗</span></button>
@@ -329,7 +347,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
                     <p className="offer-line-title">{line.title}</p>
                     {line.covers.length > 0 && <ul>{line.covers.map((cover) => <li key={cover}>{cover}</li>)}</ul>}
                     {line.estimate
-                      ? <p className="offer-estimate"><span className="offer-estimate-label">Market estimate</span><strong>{formatEstimate(line.estimate)}</strong><em>{line.estimate.basis}</em></p>
+                      ? <p className="offer-estimate"><span className="offer-estimate-label">Market estimate</span><strong>{formatEstimate(line.estimate)}</strong><em>{line.estimate.basis}{line.alternativeNote ? ` · ${line.alternativeNote}` : ""}</em></p>
                       : line.noEstimate && <p className="offer-estimate is-empty"><span className="offer-estimate-label">Market estimate</span><em>{line.noEstimate}</em></p>}
                   </div>)}
                   <dl className="offer-terms">
