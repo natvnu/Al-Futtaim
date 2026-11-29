@@ -2,7 +2,7 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
-type Need = "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
+type Need = "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
 type Provider = "IKEA" | "ACE";
 type PropertyIntent = "rent" | "buy" | "either";
@@ -49,7 +49,50 @@ type PropertyOffer = {
   tag: string;
 };
 
-const requestSuggestions = ["Rent a car", "Buy a car", "Find a home", "Buy a gift"];
+const requestSuggestions = ["Rent a car", "Buy a car", "Used cars", "Service my car", "Find a home", "Buy a gift"];
+
+const carServiceCentres: { brand: string; makes: VehicleMake[]; label: string; title: string; description: string; href: string; tag: string; cta: string }[] = [
+  {
+    brand: "Al-Futtaim Auto Centers",
+    makes: ["Any make", "Toyota", "Lexus", "Honda", "Volvo", "BYD"],
+    label: "Car servicing · All makes",
+    title: "Service any car at Al-Futtaim Auto Centers",
+    description: "A UAE-wide network of service centres for all makes and models, covering routine servicing, tyres, batteries and repairs. Confirm branch, services and prices directly.",
+    href: "https://www.alfuttaim.com/automotive/al-futtaim-auto-centers/",
+    tag: "Al-Futtaim Automotive",
+    cta: "Explore Auto Centers",
+  },
+  {
+    brand: "Toyota UAE Service",
+    makes: ["Any make", "Toyota"],
+    label: "Car servicing · Toyota",
+    title: "Book a Toyota service",
+    description: "Al-Futtaim Toyota service centres operate across the UAE. Check the official page for booking, branches and opening hours.",
+    href: "https://www.toyota.ae/repair",
+    tag: "Official Toyota aftersales",
+    cta: "View Toyota service",
+  },
+  {
+    brand: "Lexus UAE Service",
+    makes: ["Any make", "Lexus"],
+    label: "Car servicing · Lexus",
+    title: "Lexus service plans and aftercare",
+    description: "Explore Lexus service plans and aftersales products from Al-Futtaim Lexus. Confirm eligibility and booking with your nearest Lexus service centre.",
+    href: "https://www.lexus.ae/en/owners/service-plan-and-products",
+    tag: "Official Lexus aftersales",
+    cta: "View Lexus service",
+  },
+  {
+    brand: "Honda UAE Service",
+    makes: ["Any make", "Honda"],
+    label: "Car servicing · Honda",
+    title: "Contact Honda UAE service",
+    description: "Find Honda UAE contact details for service bookings and enquiries. Confirm branch locations and hours before visiting.",
+    href: "https://honda-mideast.com/en-ae/dealer-contacts/contacts-uae",
+    tag: "Official Honda contacts",
+    cta: "Contact Honda service",
+  },
+];
 const supportedEmirates = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"];
 
 const retailBrands: { brand: string; categories: RetailCategory[]; description: string; href: string; tag: string }[] = [
@@ -139,12 +182,14 @@ const vehicleMakes: Exclude<VehicleMake, "Any make">[] = ["Toyota", "Lexus", "Ho
 
 function resolveRequestNeed(
   normalized: string,
-  context: { hasSchoolSupplies: boolean; hasGift: boolean; hasCarRental: boolean; hasCarInsurance: boolean; hasMedical: boolean; hasProperty: boolean; hasCar: boolean },
+  context: { hasSchoolSupplies: boolean; hasGift: boolean; hasCarRental: boolean; hasCarInsurance: boolean; hasCarService: boolean; hasUsedCar: boolean; hasMedical: boolean; hasProperty: boolean; hasCar: boolean },
 ): Need {
   const routes: { need: Need; matches: boolean }[] = [
     { need: "school-supplies", matches: context.hasSchoolSupplies },
     { need: "car-rental", matches: context.hasCarRental },
     { need: "car-insurance", matches: context.hasCarInsurance },
+    { need: "car-service", matches: context.hasCarService },
+    { need: "used-car", matches: context.hasUsedCar },
     { need: "car", matches: context.hasCar },
     { need: "medical", matches: context.hasMedical && !context.hasCarInsurance },
     { need: "property", matches: context.hasProperty },
@@ -298,6 +343,32 @@ export default function Home() {
         cta: "Explore Hertz rentals",
       });
     }
+    if (resultNeeds.includes("car-service")) {
+      for (const centre of carServiceCentres.filter((item) => item.makes.includes(resultVehicleMake))) {
+        matches.push({
+          brand: centre.brand,
+          label: centre.label,
+          title: centre.title,
+          description: centre.description,
+          reason: `Car servicing · ${resultVehicleMake === "Any make" ? "any make" : resultVehicleMake} · ${resultEmirate}`,
+          tag: centre.tag,
+          href: centre.href,
+          cta: centre.cta,
+        });
+      }
+    }
+    if (resultNeeds.includes("used-car")) {
+      matches.push({
+        brand: "Al-Futtaim Automall",
+        label: "Used cars · Al-Futtaim Automotive",
+        title: "Browse inspected used cars at Automall",
+        description: `Automall is Al-Futtaim’s used-car retailer in the UAE, with showrooms across several emirates and stock you can search online${resultVehicleMake === "Any make" ? "" : `, including ${resultVehicleMake} models when available`}. Check current cars, inspection, warranty terms and prices on the official site.`,
+        reason: `Used cars · ${resultVehicleMake === "Any make" ? "any make" : resultVehicleMake} · ${resultEmirate}`,
+        tag: "Al-Futtaim Automotive",
+        href: "https://www.automall.ae/en/",
+        cta: "Browse Automall",
+      });
+    }
     if (resultNeeds.includes("car-insurance")) {
       matches.push({
         brand: "Orient Insurance",
@@ -401,6 +472,10 @@ export default function Home() {
       ? "No connected Al-Futtaim gift shop for that category yet."
     : resultNeeds.includes("car-rental")
       ? "No car rental options are available."
+    : resultNeeds.includes("car-service")
+      ? "No car servicing options are available."
+    : resultNeeds.includes("used-car")
+      ? "No used-car options are available."
     : resultNeeds.includes("unsupported")
       ? "This request isn’t connected yet."
     : resultNeeds.includes("retail")
@@ -424,6 +499,10 @@ export default function Home() {
       ? "Jewellery, beauty products, perfume, and spa vouchers are not connected to verified Al-Futtaim stores in this prototype. Try watches, fashion, home, toys, or electronics."
     : resultNeeds.includes("car-rental")
       ? "Check Hertz UAE directly for current rental vehicles and rates."
+    : resultNeeds.includes("car-service")
+      ? "Check Al-Futtaim Auto Centers directly for current branches and services."
+    : resultNeeds.includes("used-car")
+      ? "Check Al-Futtaim Automall directly for current used-car stock."
     : resultNeeds.includes("unsupported")
       ? "This prototype doesn’t yet have verified recommendations for rental cars or school supplies."
     : resultNeeds.includes("retail")
@@ -453,6 +532,10 @@ export default function Home() {
       ? "School supplies to explore"
     : resultNeeds.includes("car-rental")
       ? "Cars to rent"
+    : resultNeeds.includes("car-service")
+      ? resultVehicleMake === "Any make" ? "Car servicing" : `${resultVehicleMake} servicing`
+    : resultNeeds.includes("used-car")
+      ? resultVehicleMake === "Any make" ? "Used cars to explore" : `Used ${resultVehicleMake} cars to explore`
     : resultNeeds.includes("retail")
       ? resultRetailCategory === "shoes" ? "Shoes to shop" : "Clothes to shop"
     : resultNeeds.includes("car")
@@ -480,6 +563,10 @@ export default function Home() {
       ? `Toys\"R\"Us UAE · ${resultEmirate}`
     : resultNeeds.includes("car-rental")
       ? `Hertz UAE car rentals · ${resultEmirate}`
+    : resultNeeds.includes("car-service")
+      ? `${resultVehicleMake === "Any make" ? "All makes" : resultVehicleMake} · Servicing & repairs · ${resultEmirate}`
+    : resultNeeds.includes("used-car")
+      ? `Al-Futtaim Automall · ${resultVehicleMake === "Any make" ? "All makes" : resultVehicleMake} · ${resultEmirate}`
     : resultNeeds.includes("retail")
       ? `${resultRetailCategory === "shoes" ? "Shoes" : "Clothing"} · UAE stores · ${resultEmirate}`
     : resultNeeds.includes("car")
@@ -520,11 +607,18 @@ export default function Home() {
       ? "buy"
       : rentingHome || (bedroomPropertySearch && rentingIntent) ? "rent" : propertyIntent;
     const hasCarInsuranceRequest = /\b(?:car|vehicle|motor|auto)\b.{0,20}\b(?:insurance|cover|policy)\b|\b(?:insurance|cover|policy)\b.{0,20}\b(?:car|vehicle|motor|auto)\b/.test(normalized);
+    const mentionsCar = mentionedMake !== undefined || /\b(?:car|cars|vehicle|vehicles|auto)\b/.test(normalized);
+    const hasCarServiceRequest = (mentionsCar && /\b(?:service|servicing|maintenance|repair|repairs|fix|oil change|tyres?|tires?|brakes?|battery)\b/.test(normalized))
+      || /\b(?:garage|mechanic|oil change|auto cent(?:er|re)s?)\b/.test(normalized);
+    const hasUsedCarRequest = /\bautomall\b/.test(normalized)
+      || (mentionsCar && /\b(?:used|pre-?owned|second[\s-]*hand|certified)\b/.test(normalized));
     const inferredNeed = resolveRequestNeed(normalized, {
       hasSchoolSupplies: /school[\s-]*suppl(?:y|ies)|stationery|back[\s-]*to[\s-]*school/.test(normalized),
       hasGift: isGiftRequest(normalized),
       hasCarRental: /\b(?:rent|rental|hire|lease)\b.{0,20}\b(?:car|vehicle)\b|\b(?:car|vehicle)\b.{0,20}\b(?:rent|rental|hire|lease)\b/.test(normalized),
       hasCarInsurance: hasCarInsuranceRequest,
+      hasCarService: hasCarServiceRequest,
+      hasUsedCar: hasUsedCarRequest,
       hasMedical: /\b(?:medical|health|healthcare|hospital|clinic|doctor|dentist|wellness)\b/.test(normalized)
         || /(?:medical|health)\s+(?:insurance|cover|plan|policy)/.test(normalized),
       hasProperty: buyingHome || rentingHome || bedroomPropertySearch,
@@ -534,7 +628,10 @@ export default function Home() {
       ? ["car", "car-insurance"]
       : [inferredNeed];
 
-    const inferredJourney: Journey = /renovat|repair|fix|improv|tool|paint/.test(normalized)
+    const isCarNeed = inferredNeeds.some((need) => need.startsWith("car") || need === "used-car");
+    const inferredJourney: Journey = isCarNeed
+      ? "moving"
+      : /renovat|repair|fix|improv|tool|paint/.test(normalized)
       ? "renovating"
       : /refresh|update|new look/.test(normalized) ? "refreshing" : "moving";
     const search: SearchCriteria = {
@@ -584,6 +681,8 @@ export default function Home() {
       car: "I want to buy a car",
       "car-insurance": "I need car insurance",
       "car-rental": "I want to rent a car",
+      "car-service": "I need my car serviced",
+      "used-car": "I want to buy a used car",
       medical: "I need medical insurance",
       retail: "I want to shop for clothes or shoes",
       "school-supplies": "I need school supplies",
@@ -662,7 +761,7 @@ export default function Home() {
       {showResults && <section ref={resultsRef} className="results" aria-live="polite" aria-labelledby="results-heading">
         <div className="results-header"><div><p className="eyebrow">A FIRST LOOK · {resultEmirate.toUpperCase()}</p><h2 id="results-heading">{resultsHeading}</h2><p className="results-subtitle">{resultsSummary}</p></div><button type="button" className="text-button" onClick={editAnswers}>Edit answers <span aria-hidden="true">↗</span></button></div>
         {recommendations.length > 0 ? <>
-        <p className="results-count" role="status">{recommendations.length} {resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</p>
+        <p className="results-count" role="status">{recommendations.length} {resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</p>
         <div className="recommendation-grid">{recommendations.map((item) => <article className="recommendation" key={item.brand}>
           <div className="recommendation-top"><span className="provider-wordmark">{item.brand}</span><span className="concept-tag">{item.tag}</span></div>
           <p className="recommendation-label">{item.label}</p><h3>{item.title}</h3><p className="recommendation-description">{item.description}</p>
@@ -680,6 +779,10 @@ export default function Home() {
             ? <p className="availability-note">Motor policies, excess, and optional extras vary by driver profile and vehicle. Confirm current coverage details with the insurer.</p>
             : resultNeeds.includes("car-rental")
             ? <p className="availability-note">Rental vehicles, rates, terms, and availability are confirmed by Hertz UAE.</p>
+            : resultNeeds.includes("car-service")
+            ? <p className="availability-note">Service prices, appointment slots, and branch hours are confirmed by the service centre. This prototype does not book appointments.</p>
+            : resultNeeds.includes("used-car")
+            ? <p className="availability-note">Used-car stock, mileage, warranty, and prices change often. Confirm details with Automall before visiting.</p>
             : resultNeeds.includes("car")
             ? <p className="availability-note">Prices, trims, and vehicle availability can change. Confirm current details with the official UAE brand site.</p>
             : item.href
@@ -695,7 +798,7 @@ export default function Home() {
           </div>
         </div> : <div className="no-match"><span className="no-match-mark">—</span><div><h3>{noMatchTitle}</h3><p>{noMatchDescription} Your selection hasn’t been sent anywhere.</p></div></div>}
         {recommendations.length > 0 && resultNeeds.includes("planning") && <p className="unmatched-note">Broader planning is not connected to a verified option here yet, so we have left it unmatched.</p>}
-        <p className="prototype-disclaimer">{resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
+        <p className="prototype-disclaimer">{resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
       </section>}
 
       <footer className="footer"><span>AL-FUTTAIM · PERSONAL CONCIERGE</span><span>BUILT AROUND WHAT MATTERS TO YOU</span></footer>
