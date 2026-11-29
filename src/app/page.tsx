@@ -940,6 +940,7 @@ export default function Home() {
       businesses: packageBusinesses,
       contactMethod: packageContact,
       status: 0,
+      answers: movingDraft,
     };
     const nextRequests = [request, ...requests];
     setRequests(nextRequests);
@@ -958,6 +959,12 @@ export default function Home() {
 
   function advanceRequest(ref: string) {
     const next = requests.map((item) => item.ref === ref ? { ...item, status: Math.min(item.status + 1, 3) } : item);
+    setRequests(next);
+    writeRequests(next);
+  }
+
+  function decideRequest(ref: string, accepted: string[]) {
+    const next = requests.map((item) => item.ref === ref ? { ...item, decision: { accepted, decidedAt: new Date().toISOString() } } : item);
     setRequests(next);
     writeRequests(next);
   }
@@ -1081,6 +1088,7 @@ export default function Home() {
         onContinuePlan={continuePlanFromMy}
         onStartPlan={startPlanFromMy}
         onAdvanceRequest={advanceRequest}
+        onDecideRequest={decideRequest}
         onToggleConsent={toggleConsent}
         onClearAll={clearAllMyData}
         onBack={goToConcierge}

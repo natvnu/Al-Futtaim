@@ -15,6 +15,10 @@ export type PackageRequest = {
   businesses: string[];
   contactMethod: string;
   status: number;
+  // The move answers at the time of the request, used to describe what each offer would cover.
+  answers?: MovingAnswers;
+  // Set once the customer has reviewed the combined offer.
+  decision?: { accepted: string[]; decidedAt: string };
 };
 
 export type ConsentRecord = { business: string; granted: boolean; updatedAt: string };
