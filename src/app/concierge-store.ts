@@ -34,6 +34,19 @@ export const rentBudgetOptions = [100_000, 150_000, 200_000, 300_000, 0]; // 0 =
 // Khaleej Times 2025–26): security deposit 5% (10% furnished), agency fee up to 5% + VAT (often not charged
 // when renting directly from a developer), Ejari ~AED 220, DEWA deposit AED 2,000 (apartment) + ~AED 130
 // activation, and a 5% housing fee a year collected through DEWA.
+// Typical one-off costs of buying a home in Dubai (Property Finder, Bayut, Sotheby's 2026): DLD transfer fee 4%,
+// trustee/registration ~AED 4,200 incl. VAT, agency fee 2% + VAT, and with a mortgage: registration 0.25% of the
+// loan + AED 290 and a valuation of ~AED 2,500–3,500. Banks usually lend 75–80% of the price to expat first-time buyers.
+export const buyingCosts = { dldPct: 4, trustee: 4_200, agencyPct: 2.1, mortgageRegPct: 0.25, mortgageAdmin: 290, valuation: 3_000, loanShare: 0.75 };
+
+// Dubai private schools with a September start (KHDA 2026–27 calendar).
+export const schoolTerms = [
+  { start: "2026-08-31", label: "Term 1 (31 Aug 2026)" },
+  { start: "2027-01-04", label: "Term 2 (4 Jan 2027)" },
+  { start: "2027-04-12", label: "Term 3 (12 Apr 2027, after spring break)" },
+  { start: "2027-08-30", label: "the new school year (late Aug 2027, to be confirmed)" },
+];
+
 export const rentingCosts = { depositPct: 5, depositFurnishedPct: 10, agencyPct: 5.25, ejari: 220, dewaDeposit: 2_000, dewaActivation: 130, housingFeePct: 5 };
 
 // Older saved plans may hold "buy" (used car) and no new fields; normalise them in one place.
@@ -62,6 +75,8 @@ export type PackageRequest = {
   decision?: { accepted: string[]; acceptedItems?: string[]; decidedAt: string };
   // "business" requests are bulk retail orders (e.g. 34 suits for a company); missing means a move-in package.
   kind?: "moving" | "business" | "car";
+  // Next steps the customer has ticked off after deciding (ids from nextStepsFor()).
+  afterDone?: string[];
   order?: BusinessOrder;
   car?: CarQuote;
 };
@@ -103,19 +118,6 @@ export const carPlanLabels: Record<Exclude<CarPlan, "buy">, string> = { rent: "R
 export const ageGroupLabels: Record<AgeGroup, string> = { "3-4": "3–4 yrs", "5-10": "5–10 yrs", "11-15": "11–15 yrs", "16-18": "16–18 yrs" };
 export const timingLabels: Record<MoveTiming, string> = { soon: "Within a month", "1-3": "In 1–3 months", "3-6": "In 3–6 months", unsure: "Not sure yet" };
 export const rentalMonthOptions = [1, 3, 6, 12];
-
-// New cars suggested in a moving plan: Toyota models with a published UAE starting price.
-// Families get SUVs; everyone else gets sedans.
-export const movingNewCars = {
-  family: [
-    { brand: "Toyota RAV4", body: "Family SUV", price: 105_900, href: "https://www.toyota.ae/en/new-cars/rav4/" },
-    { brand: "Toyota Land Cruiser Prado", body: "Large family SUV", price: 199_900, href: "https://www.toyota.ae/en/new-cars/land-cruiser-prado/" },
-  ],
-  other: [
-    { brand: "Toyota Corolla", body: "Sedan", price: 76_900, href: "https://www.toyota.ae/en/new-cars/corolla/" },
-    { brand: "Toyota Camry", body: "Sedan", price: 122_900, href: "https://www.toyota.ae/en/new-cars/camry/" },
-  ],
-};
 
 // Tuition per child by age group, from each school's published 2025–26 fees.
 // DIS publishes per-year-group fees (KHDA). UAS publishes Pre-KG and a whole-school range only,

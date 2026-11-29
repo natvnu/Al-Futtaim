@@ -1,7 +1,31 @@
 // Offer and plan estimates shared by the moving plan, the package request and My Al-Futtaim.
 // Market figures are indicative public ranges (2025–26), never Al-Futtaim quotes.
-import { CarMake, dealerFor, financeSummary, insuranceEstimate } from "./car-journey-data";
-import { BusinessOrder, CarQuote, MovingAnswers, PackageRequest, ageGroupLabels, businessUnitPrices, childAgesOf, movingNewCars, rentingCosts, schoolFeeFor } from "./concierge-store";
+import { CarMake, carCatalog, dealerFor, financeSummary, insuranceEstimate } from "./car-journey-data";
+import { BusinessOrder, CarQuote, MoveTiming, MovingAnswers, PackageRequest, ageGroupLabels, businessUnitPrices, buyingCosts, childAgesOf, rentingCosts, schoolFeeFor, schoolTerms } from "./concierge-store";
+
+// A new car from the Al-Futtaim catalogue, by its full name (e.g. "Honda HR-V").
+export function catalogCar(name: string) {
+  return carCatalog.find((car) => `${car.make} ${car.name}` === name);
+}
+
+// Lines added automatically with an accepted home (renting or buying costs); not chosen on their own.
+export const homeCostKeys = ["renting-costs", "housing-fee", "buying-costs"];
+
+// Approximate move-in date for a timing answer, counted from today.
+export function moveDateFor(timing: MoveTiming | undefined, from = new Date()) {
+  const monthsAhead = { soon: 1, "1-3": 2, "3-6": 4, unsure: 1 }[timing ?? "unsure"];
+  return new Date(from.getFullYear(), from.getMonth() + monthsAhead, 1);
+}
+
+// Which school term a child would join after the move (KHDA 2026–27, September-start schools).
+export function schoolTermNote(timing: MoveTiming | undefined, from = new Date()) {
+  const move = moveDateFor(timing, from);
+  const term = schoolTerms.find((item) => new Date(item.start) >= move) ?? schoolTerms[schoolTerms.length - 1];
+  const moveText = move.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  return timing === "unsure"
+    ? `The next start is ${term.label}. Mid-year places depend on availability, so apply as early as you can.`
+    : `You move around ${moveText}; the next start is ${term.label}. Mid-year places depend on availability, so apply now.`;
+}
 
 export function formatDate(iso: string) {
   const date = new Date(iso);
@@ -40,7 +64,29 @@ export const marketSources = [
   { label: "Gulf News — 11 extra costs when renting in Dubai", href: "https://gulfnews.com/living-in-uae/housing/dubai-rental-costs-ejari-dewa-deposits-moving-fees-1.500296020" },
   { label: "Property Finder — hidden costs of renting in Dubai", href: "https://www.propertyfinder.ae/blog/look-out-for-the-6-hidden-costs-of-renting-in-dubai" },
   { label: "Khaleej Times — renting in Dubai: fees and documents", href: "https://www.khaleejtimes.com/your-guide-to-renting-in-dubai" },
+  { label: "Property Finder — DLD fees when buying in Dubai", href: "https://www.propertyfinder.ae/blog/dld-fees-dubai/" },
+  { label: "Bayut — total cost of buying property in Dubai", href: "https://www.bayut.com/mybayut/cost-buying-property-dubai/" },
+  { label: "KHDA — academic calendar for Dubai private schools", href: "https://web.khda.gov.ae/en/resources/academic-calendar-dubai-private-schools" },
+  { label: "HSBC UAE — home insurance premiums", href: "https://www.hsbc.ae/insurance/general/home-insurance" },
+  { label: "ExpatWoman — what to buy for your first Dubai home", href: "https://www.expatwoman.com/node/310863" },
 ];
+
+// One-off costs of buying a home on top of the price, from a price range.
+export function buyingCostLine(price: Estimate): OfferLine {
+  const c = buyingCosts;
+  const mortgageFees = (value: number) => (value * c.loanShare * c.mortgageRegPct) / 100 + c.mortgageAdmin + c.valuation;
+  return {
+    key: "buying-costs",
+    title: "Buying costs",
+    covers: [`Dubai Land Department transfer fee ${c.dldPct}% of the price`, `Trustee and registration about AED ${formatAed(c.trustee)}`, "Agency fee about 2% + VAT, if you use an agent", "With a mortgage: registration 0.25% of the loan + AED 290, and a valuation", "Most banks also need a 20–25% down payment from expat first-time buyers"],
+    estimate: {
+      low: Math.round((price.low * c.dldPct) / 100 + c.trustee),
+      high: Math.round((price.high * (c.dldPct + c.agencyPct)) / 100 + c.trustee + mortgageFees(price.high)),
+      period: "one-off",
+      basis: "Transfer fee + trustee; agency and mortgage fees added at the top of the range (down payment not included)",
+    },
+  };
+}
 
 // One-off renting costs on top of the rent, and the yearly housing fee, from a rent range.
 export function rentingCostLines(rent: Estimate, furnished: boolean): OfferLine[] {
@@ -143,6 +189,8 @@ export function estimateTotals(parts: OfferPart[]) {
 export function businessForItem(item: { brand: string; section: string }) {
   if (item.section === "Choose your car") return dealerFor(item.brand.split(" ")[0] as CarMake);
   if (item.section === "Find a home") return "Dubai Festival City";
+  const car = item.section === "Get around" ? catalogCar(item.brand) : undefined;
+  if (car) return dealerFor(car.make);
   if (item.brand.startsWith("Toyota ")) return "Toyota (Al-Futtaim Motors)";
   if (item.brand.startsWith("Orient")) return "Orient Insurance";
   return item.brand;
@@ -219,15 +267,21 @@ export function describeOfferLine(item: { brand: string; section: string }, answ
       },
     };
   }
-  const newCar = [...movingNewCars.family, ...movingNewCars.other].find((car) => car.brand === item.brand);
+  const newCar = catalogCar(item.brand);
   if (newCar) {
     return {
-      title: `A new ${newCar.brand}`,
-      covers: [`${newCar.body} from the Toyota UAE range`, "Grade, colour and delivery date", "Trade-in and finance options"],
-      estimate: { low: newCar.price, high: newCar.price, period: "one-off", basis: "Published UAE starting price; higher grades and options cost more" },
+      title: `A new ${item.brand}`,
+      covers: [`${newCar.body} · ${newCar.fuel} · ${dealerFor(newCar.make)}`, "Grade, colour and delivery date", "Trade-in and finance options"],
+      estimate: { low: newCar.price, high: newCar.price, period: "one-off", basis: "Indicative UAE starting price; higher grades and options cost more" },
     };
   }
   switch (item.brand) {
+    case "Orient Home Insurance": return { title: "Home contents insurance", covers: ["Furniture, electronics and belongings against fire, theft and water damage", "Personal liability", answers?.intent === "buy" ? "Building cover for owners" : "Contents-only cover for tenants"], estimate: { low: 300, high: 1_100, period: "year", basis: "Typical UAE contents cover for an apartment (published bank premiums AED 390–1,095)" } };
+    case "Plug-Ins": return answers?.furnished === "furnished"
+      ? { title: "Electronics for a furnished home", covers: ["TV, small kitchen appliances and IT", "White goods are often included — check your lease"], noEstimate: "Depends on what the furnished home already includes" }
+      : { title: "Appliances and electronics for your home", covers: ["Fridge, washing machine and cooker if not included", "TV, small kitchen appliances and IT", "Delivery and installation"], estimate: { low: 5_000, high: 12_000, period: "one-off", basis: "Fridge, washer, TV and small appliances at new prices (Dubai moving guides)" } };
+    case "HealthHub by Al-Futtaim": return { title: family ? "A family doctor and clinic" : "A doctor and clinic near you", covers: ["General practice and specialists", family ? "Paediatrics and vaccinations" : "Health checks and vaccinations", "Pharmacy and diagnostics"], noEstimate: "Consultation costs depend on your medical insurance" };
+    case "Al-Futtaim Auto Centers": return { title: "Servicing for your car", covers: ["Scheduled servicing for any make", "Tyres, batteries and repairs"], noEstimate: "Quoted per car and service" };
     case "IKEA": return answers?.furnished === "furnished"
       ? { title: "Finishing touches for a furnished home", covers: ["Bedding, kitchenware and storage", family ? "Children’s room extras" : "Lighting and decor"], noEstimate: "Depends on what the furnished home already includes" }
       : { title: `Furniture for your ${bedrooms}home`, covers: ["Room-by-room furniture selection", family ? "Children’s rooms and storage" : "Storage and kitchen basics", "Delivery and assembly options"], estimate: furnitureEstimate(answers?.bedrooms) };
@@ -260,7 +314,7 @@ export function offerParts(request: PackageRequest): OfferPart[] {
     const line = describeOfferLine(item, request.answers, request.order, request.car);
     line.key = item.brand;
     // Alternatives: two homes, two schools, two new cars, or several stores quoting the same business order.
-    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.section === "Choose your car" || item.brand.startsWith("Toyota ") ? "car" : null;
+    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.section === "Choose your car" || catalogCar(item.brand) || item.brand.startsWith("Toyota ") ? "car" : null;
     // Grouped even without a price, so e.g. a store with no public price is still treated as an alternative.
     if (group) {
       line.group = group;
@@ -276,6 +330,8 @@ export function offerParts(request: PackageRequest): OfferPart[] {
   if (homePart && firstRent?.estimate && (request.kind ?? "moving") === "moving" && request.answers?.intent !== "buy") {
     homePart.lines.push(...rentingCostLines(firstRent.estimate, request.answers?.furnished === "furnished"));
   }
+  const firstPrice = homePart?.lines.find((line) => line.group === "home" && line.estimate?.period === "one-off");
+  if (homePart && firstPrice?.estimate && request.answers?.intent === "buy") homePart.lines.push(buyingCostLine(firstPrice.estimate));
   return [...parts.values()];
 }
 

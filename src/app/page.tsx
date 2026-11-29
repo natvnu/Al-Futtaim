@@ -3,13 +3,13 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AgeGroup, BusinessOrder, CarPlan, ConsentRecord, Furnishing, businessUnitPrices, furnishingLabels, rentBudgetOptions, Household, MoveTiming, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
-  ageGroupLabels, alFuttaimSchools, carPlanLabels, carPlanOf, childAgesOf, clearAllConciergeData, movingNewCars, rentalMonthOptions, schoolLabels, timingLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
+  ageGroupLabels, alFuttaimSchools, carPlanLabels, carPlanOf, childAgesOf, clearAllConciergeData, rentalMonthOptions, schoolLabels, timingLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
   writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
 import CarJourney from "./car-journey";
-import { describeOfferLine, formatEstimate, rentingCostLines } from "./offer-estimates";
-import { CarAnswers, CarBody, CarFuel } from "./car-journey-data";
+import { buyingCostLine, catalogCar, describeOfferLine, formatEstimate, rentingCostLines, schoolTermNote } from "./offer-estimates";
+import { CarAnswers, CarBody, CarFuel, dealerFor, matchingCars } from "./car-journey-data";
 
 type Need = "moving" | "business-retail" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
@@ -56,6 +56,8 @@ type Recommendation = {
   cta: string;
   price?: string;
   note?: string;
+  // An in-app action instead of a link, e.g. opening the full car journey from the moving plan.
+  action?: "car-journey";
 };
 
 type PropertyOffer = {
@@ -225,6 +227,8 @@ function packageBusinessCount(items: Recommendation[]): number {
 
 // The Al-Futtaim business that would receive a package request for a given card.
 function packageBusinessFor(item: Recommendation): string {
+  const car = catalogCar(item.brand);
+  if (car) return dealerFor(car.make);
   if (item.brand.startsWith("Toyota ")) return "Toyota (Al-Futtaim Motors)";
   if (propertyOffers.some((offer) => offer.brand === item.brand)) return "Dubai Festival City";
   if (item.brand.startsWith("Orient")) return "Orient Insurance";
@@ -493,20 +497,23 @@ export default function Home() {
           },
         });
       } else if (resultCarPlan === "new") {
-        for (const car of familyCar ? movingNewCars.family : movingNewCars.other) {
+        // The three most affordable new models across Al-Futtaim brands: SUVs for families, sedans otherwise.
+        const { cars } = matchingCars({ condition: "new", make: "any", body: familyCar ? "SUV" : "Sedan", fuel: "any", budget: 0, tradeIn: false, payment: "cash", downPct: 20, termMonths: 60 });
+        for (const car of cars.slice(0, 3)) {
+          const name = `${car.make} ${car.name}`;
           steps.push({
             section: "Get around",
             item: {
-              brand: car.brand,
-              label: `${car.body} · Al-Futtaim Motors`,
-              title: `A new ${car.brand}`,
-              description: `${car.body} from the Toyota UAE range, sold by Al-Futtaim Motors. Starting price AED ${car.price.toLocaleString("en-AE")}; grades and options change the final price.`,
+              brand: name,
+              label: `${car.body} · ${dealerFor(car.make)}`,
+              title: `A new ${name}`,
+              description: `${car.fuel} ${car.body.toLowerCase()} from ${car.make}. Indicative starting price AED ${car.price.toLocaleString("en-AE")}; grades and options change the final price.`,
               reason: `Moving to ${resultEmirate} · buy a new car${familyCar ? " for the family" : ""}`,
-              tag: "Published UAE starting price",
+              tag: "Indicative starting price",
               href: car.href,
-              cta: `View ${car.brand}`,
+              cta: `View ${car.make}`,
               price: `From AED ${car.price.toLocaleString("en-AE")}`,
-              note: "Prices, trims, and vehicle availability can change. Confirm current details with Toyota UAE.",
+              note: "Prices, trims and availability can change. Confirm current details with the dealer.",
             },
           });
         }
@@ -541,7 +548,79 @@ export default function Home() {
             note: "Motor policies, excess, and optional extras vary by driver profile and vehicle.",
           },
         });
+        steps.push({
+          section: "Get around",
+          item: {
+            brand: "Compare all Al-Futtaim cars",
+            label: "Car journey · Al-Futtaim Automotive",
+            title: "Compare brands, budget, finance and trade-in",
+            description: `Open the full car journey: 33 models from Toyota, Lexus, Honda, Volvo and BYD, with cash or finance costs, trade-in and one quotation.${resultCarPlan === "used" ? " Includes Automall used cars." : ""}`,
+            reason: `Moving to ${resultEmirate} · ${carPlanLabels[resultCarPlan].toLowerCase()}`,
+            tag: "Car journey",
+            cta: "Open the car journey",
+            action: "car-journey",
+            note: "Your moving plan stays saved; come back to it any time.",
+          },
+        });
+        steps.push({
+          section: "Look after your car",
+          item: {
+            brand: "Al-Futtaim Auto Centers",
+            label: "Car servicing · All makes",
+            title: "Servicing once you drive away",
+            description: "A UAE-wide network of Al-Futtaim service centres for every make: routine servicing, tyres, batteries and repairs.",
+            reason: `Moving to ${resultEmirate} · ${carPlanLabels[resultCarPlan].toLowerCase()}`,
+            tag: "Al-Futtaim Automotive",
+            href: "https://www.alfuttaim.com/automotive/al-futtaim-auto-centers/",
+            cta: "Explore Auto Centers",
+            note: "Service prices and branch hours are confirmed by the service centre.",
+          },
+        });
       }
+      steps.push({
+        section: "Get covered",
+        item: {
+          brand: "Orient Home Insurance",
+          label: "Home insurance · UAE",
+          title: resultPropertyIntent === "buy" ? "Insure your new home and belongings" : "Insure your belongings",
+          description: "Orient home insurance covers contents — furniture, electronics and personal belongings — against fire, theft and water damage, with building cover for owners.",
+          reason: `Moving to ${resultEmirate} · ${resultPropertyIntent === "buy" ? "home owner" : "tenant"}`,
+          tag: "Orient home insurance",
+          href: "https://www.insuranceuae.com/",
+          cta: "Visit Orient Insurance",
+          note: "Cover, excess and premiums depend on the value of your belongings. Confirm with Orient.",
+        },
+      });
+      steps.push({
+        section: "Find a doctor",
+        item: {
+          brand: "HealthHub by Al-Futtaim",
+          label: "Clinics & pharmacy · Dubai",
+          title: resultHousehold === "family" ? "A family doctor near your new home" : "A doctor near your new home",
+          description: `HealthHub runs 19 Al-Futtaim clinics across Dubai: general practice, specialists${resultHousehold === "family" ? ", paediatrics and vaccinations" : ""}, diagnostics and pharmacy. Book online or call 800 2344.`,
+          reason: `Moving to ${resultEmirate} · register with a clinic`,
+          tag: "Al-Futtaim Health",
+          href: "https://www.healthhubalfuttaim.com/",
+          cta: "Visit HealthHub",
+          note: `${resultEmirate !== "Dubai" ? "HealthHub clinics are in Dubai. " : ""}Check which clinics accept your medical insurance.`,
+        },
+      });
+      steps.push({
+        section: "Electronics & appliances",
+        item: {
+          brand: "Plug-Ins",
+          label: "Electronics · Al-Futtaim Retail",
+          title: resultFurnished === "furnished" ? "Electronics for a furnished home" : "Fridge, washer, TV and the rest",
+          description: resultFurnished === "furnished"
+            ? "Furnished homes often include white goods. Plug-Ins, Al-Futtaim’s electronics retailer, covers the TV, small kitchen appliances and IT."
+            : "Plug-Ins is Al-Futtaim’s multi-brand electronics retailer (inside ACE stores too): white goods, TVs, small appliances and IT, with delivery and installation.",
+          reason: `Moving to ${resultEmirate} · ${resultFurnished === "furnished" ? "furnished home" : "setting up a home"}`,
+          tag: "Al-Futtaim Retail",
+          href: "https://www.pluginsme.com/",
+          cta: "Visit Plug-Ins",
+          note: "Products, prices and delivery are confirmed by Plug-Ins. Check what your landlord already provides first.",
+        },
+      });
       steps.push({
         section: "Get covered",
         item: {
@@ -557,7 +636,7 @@ export default function Home() {
         },
       });
       // Order by what to sort out first: medical cover (needed for residency visas), then home, school and car.
-      const sectionOrder = ["Get covered", "Find a home", "Find a school", "Get around", "Furnish it", "Move-in essentials", "Settle the kids in"];
+      const sectionOrder = ["Get covered", "Find a home", "Find a school", "Find a doctor", "Get around", "Furnish it", "Electronics & appliances", "Move-in essentials", "Settle the kids in", "Look after your car"];
       steps.sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section));
       const sectionNumbers = new Map<string, number>();
       for (const { section } of steps) if (!sectionNumbers.has(section)) sectionNumbers.set(section, sectionNumbers.size + 1);
@@ -872,7 +951,7 @@ export default function Home() {
   const movingSections = isMoving ? [...new Set(recommendations.map((item) => item.label.split(" · ")[1]))] : [];
   const movingHasHome = movingSections.includes("Find a home");
   const movingDoneCount = movingSections.filter((section) => movingDone.includes(section)).length;
-  const packageItems = recommendations.filter((item) => packageSelection.includes(item.brand));
+  const packageItems = recommendations.filter((item) => !item.action && packageSelection.includes(item.brand));
   const packageBusinesses = [...new Set(packageItems.map(packageBusinessFor))];
   const resultsSummary = carJourneyAnswers
     ? `Al-Futtaim Automotive · Toyota · Lexus · Honda · Volvo · BYD · ${resultEmirate}`
@@ -1131,6 +1210,22 @@ export default function Home() {
     setSavedPlan(plan);
   }
 
+  // Opens the full "Buy a car" journey from the moving plan, pre-filled from the move answers.
+  // The moving plan stays saved, so "Continue my plan" brings the customer back.
+  function openCarJourneyFromMove() {
+    const used = carPlanOf(movingDraft) === "used";
+    const family = movingDraft.household === "family";
+    const carAnswers: CarAnswers = { condition: used ? "used" : "new", make: "any", body: family ? "SUV" : "any", fuel: "any", budget: 0, tradeIn: false, payment: "cash", downPct: used ? 30 : 20, termMonths: 60 };
+    const text = `Buy a ${used ? "used " : ""}${family ? "family SUV" : "car"} for my move to ${movingDraft.emirate}`;
+    setChatRequest(text);
+    lastQueryRef.current = text;
+    setSelectedNeeds(["car"]);
+    setSubmittedSearch({ journey: "moving", emirate: movingDraft.emirate, homeType, propertyIntent: "either", bedroomPreference: "Any", selectedNeeds: ["car"], vehicleMake, medicalCover, retailCategory, carAnswers });
+    setMovingStage("plan");
+    setShowResults(true);
+    setSearchCount((count) => count + 1);
+  }
+
   function clearMovingPlan() {
     writeSavedMovingPlan(null);
     setSavedPlan(null);
@@ -1141,7 +1236,7 @@ export default function Home() {
 
   function openMovingPackage() {
     // Pre-select every step that isn't ticked off yet; finished steps don't need an offer.
-    setPackageSelection(recommendations.filter((item) => !movingDone.includes(item.label.split(" · ")[1])).map((item) => item.brand));
+    setPackageSelection(recommendations.filter((item) => !item.action && !movingDone.includes(item.label.split(" · ")[1])).map((item) => item.brand));
     const now = new Date();
     setPackageMonths(Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() + index, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })));
     // Consent given once is remembered: businesses already allowed start ticked.
@@ -1239,6 +1334,16 @@ export default function Home() {
     writeRequests(next);
   }
 
+  function toggleAfterStep(ref: string, stepId: string) {
+    const next = requests.map((item) => {
+      if (item.ref !== ref) return item;
+      const done = item.afterDone ?? [];
+      return { ...item, afterDone: done.includes(stepId) ? done.filter((id) => id !== stepId) : [...done, stepId] };
+    });
+    setRequests(next);
+    writeRequests(next);
+  }
+
   function decideRequest(ref: string, accepted: string[], acceptedItems: string[]) {
     const next = requests.map((item) => item.ref === ref ? { ...item, decision: { accepted, acceptedItems, decidedAt: new Date().toISOString() } } : item);
     setRequests(next);
@@ -1295,7 +1400,7 @@ export default function Home() {
   async function copyMovingPlan() {
     const lines = [`My move to ${resultEmirate} — Al-Futtaim Personal Concierge`, resultsSummary, ""];
     for (const section of movingSections) {
-      const items = recommendations.filter((item) => item.label.split(" · ")[1] === section);
+      const items = recommendations.filter((item) => !item.action && item.label.split(" · ")[1] === section);
       lines.push(`${movingDone.includes(section) ? "[x]" : "[ ]"} ${items[0]?.label.split(" · ").slice(0, 2).join(" · ")}`);
       for (const item of items) lines.push(`    ${item.brand}${item.href ? ` — ${item.href}` : " (demo handoff)"}`);
     }
@@ -1380,6 +1485,7 @@ export default function Home() {
         onStartPlan={startPlanFromMy}
         onAdvanceRequest={advanceRequest}
         onDecideRequest={decideRequest}
+        onToggleAfterStep={toggleAfterStep}
         onToggleConsent={toggleConsent}
         searches={searches}
         onSearchAgain={searchAgain}
@@ -1522,10 +1628,13 @@ export default function Home() {
             const isRent = section === "Find a home" && movingDraft.intent === "rent";
             const budget = movingDraft.rentBudget ?? 0;
             const costs = isRent ? rentingCostLines(line.estimate, movingDraft.furnished === "furnished")[0].estimate : undefined;
+            const buying = section === "Find a home" && movingDraft.intent === "buy" && line.estimate.period === "one-off" ? buyingCostLine(line.estimate).estimate : undefined;
             return <p className="plan-estimate">
               <span>Market estimate</span>
               <strong>{formatEstimate(line.estimate)}</strong>
               {costs && <em>Plus about {formatEstimate(costs)} in move-in costs (deposit, Ejari, DEWA, agency fee)</em>}
+              {buying && <em>Plus about {formatEstimate(buying)} in buying costs (4% transfer fee, trustee, agency, mortgage fees); most banks also need a 20–25% down payment</em>}
+              {section === "Find a school" && <em className="is-term">{schoolTermNote(movingDraft.timing)}</em>}
               {isRent && budget > 0 && <em className={line.estimate.low > budget ? "is-over" : "is-within"}>{line.estimate.low > budget ? `Typical rent here is above your budget of AED ${budget.toLocaleString("en-AE")}` : line.estimate.high <= budget ? "Within your rent budget" : `Partly within your budget of AED ${budget.toLocaleString("en-AE")}`}</em>}
             </p>;
           })()}
@@ -1553,7 +1662,7 @@ export default function Home() {
             : item.href
               ? <p className="availability-note">Unit-level availability and prices can change. Check the official property page for current details.</p>
               : <p className="availability-note">Availability and service details for {resultEmirate} need confirmation.</p>}
-          {item.href ? <a className="secondary-button" href={item.href} target="_blank" rel="noreferrer">{item.cta} <span aria-hidden="true">↗</span></a> : <button type="button" className="secondary-button" onClick={() => item.provider && openHandoff(item.provider)}>{item.cta} <span aria-hidden="true">↗</span></button>}
+          {item.action === "car-journey" ? <button type="button" className="primary-button" onClick={openCarJourneyFromMove}>{item.cta} <span aria-hidden="true">↗</span></button> : item.href ? <a className="secondary-button" href={item.href} target="_blank" rel="noreferrer">{item.cta} <span aria-hidden="true">↗</span></a> : <button type="button" className="secondary-button" onClick={() => item.provider && openHandoff(item.provider)}>{item.cta} <span aria-hidden="true">↗</span></button>}
           {isMoving && <button type="button" className={`step-toggle${isDone ? " is-done" : ""}`} aria-pressed={isDone} onClick={() => toggleMovingStep(section)}>{isDone ? `✓ ${section} — done (not in your package)` : `Mark “${section}” as done`}</button>}
         </article>; })}</div>
         {resultNeeds.includes("business-retail") && recommendations.length > 0 && <div className="package-cta">
@@ -1606,7 +1715,7 @@ export default function Home() {
               <legend><span>1</span> Your package</legend>
               {movingSections.map((section) => <div className="package-step" key={section}>
                 <p className="package-step-name">{section}{movingDone.includes(section) && <span> · already done</span>}</p>
-                {recommendations.filter((item) => item.label.split(" · ")[1] === section).map((item) => <label className="package-item" key={item.brand}>
+                {recommendations.filter((item) => !item.action && item.label.split(" · ")[1] === section).map((item) => <label className="package-item" key={item.brand}>
                   <input type="checkbox" checked={packageSelection.includes(item.brand)} onChange={(event) => setPackageSelection(event.target.checked ? [...packageSelection, item.brand] : packageSelection.filter((brand) => brand !== item.brand))} />
                   <span><strong>{item.brand}</strong>{item.title === item.brand ? item.label.split(" · ").slice(2).join(" · ") : item.title}</span>
                 </label>)}

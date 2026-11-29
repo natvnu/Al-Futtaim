@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ConsentRecord, PackageRequest, SavedMovingPlan, SearchRecord, carPlanLabels, carPlanOf, householdLabels, requestStatuses, schoolLabels, timingLabels } from "./concierge-store";
-import { OfferLine, OfferPart, estimateTotals, firstYearTotal, formatDate, formatRange, formatEstimate, marketSources, offerParts } from "./offer-estimates";
+import { nextStepsFor } from "./next-steps";
+import { OfferLine, OfferPart, estimateTotals, homeCostKeys, firstYearTotal, formatDate, formatRange, formatEstimate, marketSources, offerParts } from "./offer-estimates";
 
 const lineKey = (line: OfferLine) => line.key ?? line.title;
-const rentingCostKeys = ["renting-costs", "housing-fee"];
+const rentingCostKeys = homeCostKeys;
 
 // Keeps only the accepted options. Renting costs only apply while at least one home is accepted.
 function acceptedOfferParts(parts: OfferPart[], skipped: string[]): OfferPart[] {
@@ -32,6 +33,7 @@ type Props = {
   onAdvanceRequest: (ref: string) => void;
   onDecideRequest: (ref: string, accepted: string[], acceptedItems: string[]) => void;
   onToggleConsent: (business: string) => void;
+  onToggleAfterStep: (ref: string, stepId: string) => void;
   searches: SearchRecord[];
   onSearchAgain: (query: string) => void;
   onRemoveSearch: (id: string) => void;
@@ -39,7 +41,7 @@ type Props = {
   onBack: () => void;
 };
 
-export default function MyAlFuttaim({ savedPlan, requests, consents, onContinuePlan, onStartPlan, onAdvanceRequest, onDecideRequest, onToggleConsent, searches, onSearchAgain, onRemoveSearch, onClearAll, onBack }: Props) {
+export default function MyAlFuttaim({ savedPlan, requests, consents, onContinuePlan, onStartPlan, onAdvanceRequest, onDecideRequest, onToggleConsent, onToggleAfterStep, searches, onSearchAgain, onRemoveSearch, onClearAll, onBack }: Props) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [reviewRef, setReviewRef] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -143,6 +145,26 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
                   {request.businesses.length > request.decision.accepted.length && <p className="my-af-meta">Skipped: {request.businesses.filter((business) => !request.decision?.accepted.includes(business)).join(" · ")}</p>}
                   <p className="availability-note">In a live service, your concierge would now arrange each accepted part with the business. Bookings and payments stay with each business.</p>
                   <button type="button" className="secondary-button" onClick={() => openReview(request.ref)}>View my offer <span aria-hidden="true">↗</span></button>
+                  {(() => {
+                    const decision = request.decision;
+                    if (!decision) return null;
+                    const parts = offerParts(request);
+                    const acceptedKeys = acceptedOfferParts(parts, skippedFromDecision(parts, decision)).flatMap((part) => part.lines.map(lineKey));
+                    const steps = nextStepsFor(request, acceptedKeys);
+                    if (steps.length === 0) return null;
+                    const done = request.afterDone ?? [];
+                    const doneCount = steps.filter((step) => done.includes(step.id)).length;
+                    return <div className="next-steps">
+                      <p className="next-steps-head"><strong>Your next steps</strong><span>{doneCount} of {steps.length} done</span></p>
+                      <ul>{steps.map((step) => <li key={step.id} className={done.includes(step.id) ? "is-done" : ""}>
+                        <label>
+                          <input type="checkbox" checked={done.includes(step.id)} onChange={() => onToggleAfterStep(request.ref, step.id)} />
+                          <span><strong>{step.title}</strong>{step.detail && <em>{step.detail}</em>}<small>{step.business}</small></span>
+                        </label>
+                      </li>)}</ul>
+                      <p className="availability-note">Typical steps and documents — each business confirms its own requirements.</p>
+                    </div>;
+                  })()}
                 </div> : <>
                   <p className="my-af-meta">{request.businesses.join(" · ")}</p>
                   {request.status < requestStatuses.length - 1
