@@ -944,14 +944,20 @@ export default function Home() {
       ? Number(bedroomMatch[1].replace(/\D/g, "") || bedroomNumbers[bedroomMatch[1]])
       : null;
     const detectedEmirate = supportedEmirates.find((name) => normalized.includes(name.toLowerCase()));
-    const buyingHome = /\b(?:buy|purchase)\b.{0,30}\b(?:home|house|property|apartment|villa)\b|\b(?:home|house|property|apartment|villa)\b.{0,30}\b(?:buy|purchase)\b/.test(normalized);
-    const rentingHome = /\b(?:rent|rental|lease)\b.{0,30}\b(?:home|house|property|apartment|villa)\b|\b(?:home|house|property|apartment|villa)\b.{0,30}\b(?:rent|rental|lease)\b/.test(normalized);
-    const buyingIntent = /\b(?:to buy|buy|purchase|for sale)\b/.test(normalized);
-    const rentingIntent = /\b(?:to rent|rent|rental|lease|for rent)\b/.test(normalized);
+    // Decide rent/buy for the home from the request with the car parts taken out, so
+    // "rent a 3 bedroom … and buy a car" means renting a home, not buying one.
+    const homeText = normalized
+      .replace(/\b(?:to\s+)?(?:buy|purchase|get|rent|rental|hire|lease)\b(?=[^.,;]{0,25}\b(?:car|cars|vehicle|vehicles|suv|sedan)\b)/g, " ")
+      .replace(/(\b(?:car|cars|vehicle|vehicles)\b[^.,;]{0,15}?)\b(?:for\s+)?(?:rent|rental|hire|lease)\b/g, "$1");
+    const buyingHome = /\b(?:buy|purchase)\b.{0,30}\b(?:home|house|property|apartment|villa)\b|\b(?:home|house|property|apartment|villa)\b.{0,30}\b(?:buy|purchase)\b/.test(homeText);
+    const rentingHome = /\b(?:rent|rental|lease)\b.{0,30}\b(?:home|house|property|apartment|villa)\b|\b(?:home|house|property|apartment|villa)\b.{0,30}\b(?:rent|rental|lease)\b/.test(homeText);
+    const buyingIntent = /\b(?:to buy|buy|purchase|for sale)\b/.test(homeText);
+    const rentingIntent = /\b(?:to rent|rent|rental|lease|for rent)\b/.test(homeText);
     const bedroomPropertySearch = requestedBedrooms !== null && (buyingIntent || rentingIntent);
+    // Each request starts neutral ("either") instead of inheriting the previous request's rent/buy choice.
     const inferredPropertyIntent: PropertyIntent = buyingHome || (bedroomPropertySearch && buyingIntent)
       ? "buy"
-      : rentingHome || (bedroomPropertySearch && rentingIntent) ? "rent" : propertyIntent;
+      : rentingHome || (bedroomPropertySearch && rentingIntent) ? "rent" : "either";
     const hasCarInsuranceRequest = /\b(?:car|vehicle|motor|auto)\b.{0,20}\b(?:insurance|cover|policy)\b|\b(?:insurance|cover|policy)\b.{0,20}\b(?:car|vehicle|motor|auto)\b/.test(normalized);
     const mentionsCar = mentionedMake !== undefined || /\b(?:car|cars|vehicle|vehicles|auto)\b/.test(normalized);
     const hasCarServiceRequest = (mentionsCar && /\b(?:service|servicing|maintenance|repair|repairs|fix|oil change|tyres?|tires?|brakes?|battery)\b/.test(normalized))
