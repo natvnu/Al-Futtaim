@@ -62,7 +62,8 @@ export type SearchRecord = {
 const maxSearches = 30;
 
 export const householdLabels: Record<Household, string> = { solo: "Just me", couple: "Two of us", family: "Family with children" };
-export const carPlanLabels: Record<CarPlan, string> = { rent: "Rent a car", new: "Buy a new car", used: "Buy a used car", none: "No car needed", buy: "Buy a used car" };
+// One label per choice. The old "buy" value has no label of its own: carPlanOf() turns it into "used".
+export const carPlanLabels: Record<Exclude<CarPlan, "buy">, string> = { rent: "Rent a car", new: "Buy a new car", used: "Buy a used car", none: "No car needed" };
 export const ageGroupLabels: Record<AgeGroup, string> = { "3-4": "3–4 yrs", "5-10": "5–10 yrs", "11-15": "11–15 yrs", "16-18": "16–18 yrs" };
 export const timingLabels: Record<MoveTiming, string> = { soon: "Within a month", "1-3": "In 1–3 months", "3-6": "In 3–6 months", unsure: "Not sure yet" };
 export const rentalMonthOptions = [1, 3, 6, 12];

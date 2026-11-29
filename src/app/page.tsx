@@ -1311,7 +1311,7 @@ export default function Home() {
           </fieldset>}
           <fieldset className="question-group">
             <legend><span>{movingDraft.household === "family" ? 7 : 6}</span> Will you need a car?</legend>
-            <div className="choice-row">{(["rent", "new", "used", "none"] as CarPlan[]).map((carPlan) => <button type="button" key={carPlan} className={`choice${carPlanOf(movingDraft) === carPlan ? " is-selected" : ""}`} aria-pressed={carPlanOf(movingDraft) === carPlan} onClick={() => setMovingDraft({ ...movingDraft, carPlan })}>{carPlanLabels[carPlan]}</button>)}</div>
+            <div className="choice-row">{(Object.keys(carPlanLabels) as (keyof typeof carPlanLabels)[]).map((carPlan) => <button type="button" key={carPlan} className={`choice${carPlanOf(movingDraft) === carPlan ? " is-selected" : ""}`} aria-pressed={carPlanOf(movingDraft) === carPlan} onClick={() => setMovingDraft({ ...movingDraft, carPlan })}>{carPlanLabels[carPlan]}</button>)}</div>
             {carPlanOf(movingDraft) === "rent" && <>
               <p className="question-sub">For how long?</p>
               <div className="choice-row">{rentalMonthOptions.map((months) => <button type="button" key={months} className={`choice${(movingDraft.rentalMonths ?? 3) === months ? " is-selected" : ""}`} aria-pressed={(movingDraft.rentalMonths ?? 3) === months} onClick={() => setMovingDraft({ ...movingDraft, rentalMonths: months })}>{months === 12 ? "12 months" : `${months} month${months === 1 ? "" : "s"}`}</button>)}</div>
