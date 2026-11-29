@@ -2,7 +2,7 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
-type Need = "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
+type Need = "moving" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
 type Provider = "IKEA" | "ACE";
 type PropertyIntent = "rent" | "buy" | "either";
@@ -36,6 +36,7 @@ type Recommendation = {
   href?: string;
   cta: string;
   price?: string;
+  note?: string;
 };
 
 type PropertyOffer = {
@@ -49,7 +50,7 @@ type PropertyOffer = {
   tag: string;
 };
 
-const requestSuggestions = ["Rent a car", "Buy a car", "Used cars", "Service my car", "Find a home", "Buy a gift"];
+const requestSuggestions = ["I'm moving to Dubai", "Rent a car", "Buy a car", "Used cars", "Service my car", "Find a home", "Buy a gift"];
 
 const carServiceCentres: { brand: string; makes: VehicleMake[]; label: string; title: string; description: string; href: string; tag: string; cta: string }[] = [
   {
@@ -182,9 +183,10 @@ const vehicleMakes: Exclude<VehicleMake, "Any make">[] = ["Toyota", "Lexus", "Ho
 
 function resolveRequestNeed(
   normalized: string,
-  context: { hasSchoolSupplies: boolean; hasGift: boolean; hasCarRental: boolean; hasCarInsurance: boolean; hasCarService: boolean; hasUsedCar: boolean; hasMedical: boolean; hasProperty: boolean; hasCar: boolean },
+  context: { hasMoving: boolean; hasSchoolSupplies: boolean; hasGift: boolean; hasCarRental: boolean; hasCarInsurance: boolean; hasCarService: boolean; hasUsedCar: boolean; hasMedical: boolean; hasProperty: boolean; hasCar: boolean },
 ): Need {
   const routes: { need: Need; matches: boolean }[] = [
+    { need: "moving", matches: context.hasMoving },
     { need: "school-supplies", matches: context.hasSchoolSupplies },
     { need: "car-rental", matches: context.hasCarRental },
     { need: "car-insurance", matches: context.hasCarInsurance },
@@ -276,6 +278,89 @@ export default function Home() {
 
   const recommendations = useMemo(() => {
     const matches: Recommendation[] = [];
+    if (resultNeeds.includes("moving")) {
+      const steps: { section: string; item: Recommendation }[] = [];
+      if (resultEmirate === "Dubai") {
+        // Newcomers usually rent first, so default to rentals unless the person asked to buy.
+        const intent = resultPropertyIntent === "buy" ? "buy" : "rent";
+        const requestedBedrooms = resultBedroomPreference === "Any" ? null : Number(resultBedroomPreference);
+        for (const offer of propertyOffers.filter((item) => item.intent === intent && (requestedBedrooms === null || item.bedrooms.includes(requestedBedrooms)))) {
+          steps.push({
+            section: "Find a home",
+            item: {
+              brand: offer.brand,
+              label: offer.label,
+              title: offer.title,
+              description: offer.description,
+              reason: `Moving to Dubai · ${intent === "rent" ? "Rent" : "Buy"} · ${resultBedroomPreference === "Any" ? "any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`}`,
+              tag: offer.tag,
+              href: offer.href,
+              cta: `View ${offer.brand}`,
+              note: "Unit-level availability and prices can change. Check the official property page for current details.",
+            },
+          });
+        }
+      }
+      steps.push({
+        section: "Furnish it",
+        item: {
+          brand: "IKEA",
+          provider: "IKEA",
+          label: "Home furnishing",
+          title: "Furnish your new home room by room",
+          description: "Beds, sofas, storage and kitchen basics for a home you are setting up from scratch. Product selection and availability need confirmation with IKEA.",
+          reason: `Moving to ${resultEmirate} · new home setup`,
+          tag: "Concept recommendation",
+          cta: "Preview IKEA handoff",
+          note: `Availability and delivery to ${resultEmirate} need confirmation with IKEA.`,
+        },
+      });
+      steps.push({
+        section: "Move-in essentials",
+        item: {
+          brand: "ACE",
+          provider: "ACE",
+          label: "Tools & hardware",
+          title: "Tools and essentials for move-in day",
+          description: "Tools, hardware, cleaning and everyday essentials for putting up shelves, assembling furniture and settling in.",
+          reason: `Moving to ${resultEmirate} · settling in`,
+          tag: "Concept recommendation",
+          cta: "Preview ACE handoff",
+          note: `Product selection and availability in ${resultEmirate} need confirmation with ACE.`,
+        },
+      });
+      steps.push({
+        section: "Get around",
+        item: {
+          brand: "Hertz UAE",
+          label: "Car rental · Al-Futtaim Automotive",
+          title: "Rent a car while you settle in",
+          description: "Short-term or monthly rentals from Hertz UAE, part of Al-Futtaim Automotive, while you find your feet. Check current vehicles, rates and terms directly with Hertz.",
+          reason: `Moving to ${resultEmirate} · getting around`,
+          tag: "Al-Futtaim Automotive",
+          href: "https://www.hertz.ae/",
+          cta: "Explore Hertz rentals",
+          note: "Rental vehicles, rates, terms, and availability are confirmed by Hertz UAE.",
+        },
+      });
+      steps.push({
+        section: "Get covered",
+        item: {
+          brand: "Orient Insurance",
+          label: "Medical insurance · UAE",
+          title: "Arrange medical cover for your move",
+          description: "Health cover is often needed when you settle in the UAE. Orient offers individual and family medical plans. Contact the Orient Individual Medical Team at Orient.Individualmedical@alfuttaim.com or 800 674368.",
+          reason: `Moving to ${resultEmirate} · individual or family cover`,
+          tag: "Orient medical insurance",
+          href: "https://www.insuranceuae.com/medical-insurance/individual/individual/",
+          cta: "View plans & contact Orient",
+          note: "Requirements depend on your visa and employer. Orient confirms plan benefits, eligibility and premiums.",
+        },
+      });
+      const sectionNumbers = new Map<string, number>();
+      for (const { section } of steps) if (!sectionNumbers.has(section)) sectionNumbers.set(section, sectionNumbers.size + 1);
+      return steps.map(({ section, item }) => ({ ...item, label: `Step ${sectionNumbers.get(section)} · ${section} · ${item.label}` }));
+    }
     if (resultNeeds.includes("gift")) {
       for (const store of giftStores.filter((item) => resultGiftCategory === "all" || item.categories.includes(resultGiftCategory as Exclude<GiftCategory, "all" | "jewelry" | "beauty" | "spa">))) {
         matches.push({
@@ -520,7 +605,9 @@ export default function Home() {
     : resultNeeds.length === 0
       ? "Select at least one need to see relevant options."
       : "We haven’t connected a verified option for these needs yet.";
-  const resultsHeading = resultNeeds.includes("medical")
+  const resultsHeading = resultNeeds.includes("moving")
+    ? `Your move to ${resultEmirate}`
+    : resultNeeds.includes("medical")
     ? "Medical cover to explore"
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
       ? "Cars and insurance to explore"
@@ -551,7 +638,10 @@ export default function Home() {
       : resultJourney === "renovating"
         ? "Improvement project ideas"
         : "A few places to start.";
-  const resultsSummary = resultNeeds.includes("medical")
+  const movingHasHome = recommendations.some((item) => item.label.includes("· Find a home ·"));
+  const resultsSummary = resultNeeds.includes("moving")
+    ? `${movingHasHome ? "Home · " : ""}Furniture · Move-in essentials · Car hire · Medical cover · ${resultEmirate}`
+    : resultNeeds.includes("medical")
     ? `${resultMedicalCover === "not-sure" ? "Individual or family" : resultMedicalCover === "family" ? "Family" : "Individual"} medical cover · ${resultEmirate}`
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
       ? `${resultVehicleMake === "Any make" ? "Al-Futtaim automotive brands" : resultVehicleMake} · New cars · Motor cover · ${resultEmirate}`
@@ -613,6 +703,9 @@ export default function Home() {
     const hasUsedCarRequest = /\bautomall\b/.test(normalized)
       || (mentionsCar && /\b(?:used|pre-?owned|second[\s-]*hand|certified)\b/.test(normalized));
     const inferredNeed = resolveRequestNeed(normalized, {
+      hasMoving: /\b(?:moving|move|relocat\w*)\b.{0,12}\b(?:to|into)\b/.test(normalized)
+        || /\b(?:moving|relocating)\s+(?:home|house|apartment|flat)\b/.test(normalized)
+        || /\bnew\s+to\s+(?:the\s+uae|dubai|abu dhabi|sharjah|ajman|umm al quwain|ras al khaimah|fujairah)\b/.test(normalized),
       hasSchoolSupplies: /school[\s-]*suppl(?:y|ies)|stationery|back[\s-]*to[\s-]*school/.test(normalized),
       hasGift: isGiftRequest(normalized),
       hasCarRental: /\b(?:rent|rental|hire|lease)\b.{0,20}\b(?:car|vehicle)\b|\b(?:car|vehicle)\b.{0,20}\b(?:rent|rental|hire|lease)\b/.test(normalized),
@@ -674,6 +767,7 @@ export default function Home() {
 
   function chooseNextNeed(need: Need) {
     const nextRequest: Record<Need, string> = {
+      moving: "I'm moving to Dubai",
       furnishings: "Help me furnish a room",
       improvement: "I want to improve my home",
       property: "Find a home to rent or buy",
@@ -761,13 +855,15 @@ export default function Home() {
       {showResults && <section ref={resultsRef} className="results" aria-live="polite" aria-labelledby="results-heading">
         <div className="results-header"><div><p className="eyebrow">A FIRST LOOK · {resultEmirate.toUpperCase()}</p><h2 id="results-heading">{resultsHeading}</h2><p className="results-subtitle">{resultsSummary}</p></div><button type="button" className="text-button" onClick={editAnswers}>Edit answers <span aria-hidden="true">↗</span></button></div>
         {recommendations.length > 0 ? <>
-        <p className="results-count" role="status">{recommendations.length} {resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</p>
+        <p className="results-count" role="status">{resultNeeds.includes("moving") ? `${movingHasHome ? 5 : 4} steps · ${recommendations.length} Al-Futtaim options for your move` : <>{recommendations.length}{resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</>}</p>
         <div className="recommendation-grid">{recommendations.map((item) => <article className="recommendation" key={item.brand}>
           <div className="recommendation-top"><span className="provider-wordmark">{item.brand}</span><span className="concept-tag">{item.tag}</span></div>
           <p className="recommendation-label">{item.label}</p><h3>{item.title}</h3><p className="recommendation-description">{item.description}</p>
           {item.price && <p className="vehicle-price">{item.price}<span> · listed starting price</span></p>}
           <div className="match-reason"><span className="match-icon">↳</span><span><strong>Why this appeared</strong>{item.reason}</span></div>
-          {resultNeeds.includes("retail")
+          {item.note
+            ? <p className="availability-note">{item.note}</p>
+            : resultNeeds.includes("retail")
             ? <p className="availability-note">Products, sizes, prices, and stock are shown and confirmed by the retailer’s official store.</p>
             : resultNeeds.includes("gift")
             ? <p className="availability-note">This is an Al-Futtaim brand destination, not live gift inventory. Confirm suitable products, gifting options, and stock with the store.</p>
@@ -797,8 +893,9 @@ export default function Home() {
             <button type="button" className="secondary-button" onClick={() => chooseNextNeed("improvement")}>Improve a home <span aria-hidden="true">↗</span></button>
           </div>
         </div> : <div className="no-match"><span className="no-match-mark">—</span><div><h3>{noMatchTitle}</h3><p>{noMatchDescription} Your selection hasn’t been sent anywhere.</p></div></div>}
+        {resultNeeds.includes("moving") && !movingHasHome && <p className="unmatched-note">{resultEmirate !== "Dubai" ? `The homes verified in this prototype are in Dubai Festival City, so no home in ${resultEmirate} is shown.` : "No verified home matches that bedroom and rent/buy combination, so the home step is left out."}</p>}
         {recommendations.length > 0 && resultNeeds.includes("planning") && <p className="unmatched-note">Broader planning is not connected to a verified option here yet, so we have left it unmatched.</p>}
-        <p className="prototype-disclaimer">{resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
+        <p className="prototype-disclaimer">{resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
       </section>}
 
       <footer className="footer"><span>AL-FUTTAIM · PERSONAL CONCIERGE</span><span>BUILT AROUND WHAT MATTERS TO YOU</span></footer>
