@@ -1,3 +1,5 @@
+import type { CarAnswers } from "./car-journey-data";
+
 // Everything the concierge remembers about a visitor lives in their own browser (localStorage).
 // No names, emails or phone numbers are ever stored here: only plans, demo request
 // references and consent choices.
@@ -46,8 +48,17 @@ export type PackageRequest = {
   // Set once the customer has reviewed the combined offer.
   decision?: { accepted: string[]; decidedAt: string };
   // "business" requests are bulk retail orders (e.g. 34 suits for a company); missing means a move-in package.
-  kind?: "moving" | "business";
+  kind?: "moving" | "business" | "car";
   order?: BusinessOrder;
+  car?: CarQuote;
+};
+
+// A car quotation request: the answers, the chosen models and whether a test drive / trade-in is wanted.
+export type CarQuote = {
+  answers: CarAnswers;
+  models: { make: string; name: string; price: number }[];
+  testDrive: boolean;
+  tradeInCar?: string;
 };
 
 export type BusinessOrder = { quantity: number; item: string; neededBy?: string };

@@ -1,0 +1,270 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  CarAnswers, CarBody, CarCondition, CarFuel, CarMake, CarModel, Payment,
+  budgetOptions, carBodies, carFuels, carMakes, carSources, dealerFor, downPaymentOptions,
+  financeSummary, insuranceEstimate, matchingCars, minDownPayment, termOptions,
+} from "./car-journey-data";
+import { ConsentRecord, PackageRequest } from "./concierge-store";
+
+type Props = {
+  initial: CarAnswers;
+  emirate: string;
+  consents: ConsentRecord[];
+  onSubmitQuote: (request: PackageRequest) => void;
+  onOpenMyAlFuttaim: () => void;
+};
+
+const aed = (value: number) => `AED ${value.toLocaleString("en-AE")}`;
+const carKey = (car: CarModel) => `${car.make} ${car.name}`;
+const conditionLabels: Record<CarCondition, string> = { new: "New car", used: "Used car", unsure: "Not sure yet" };
+
+function budgetLabel(budget: number) {
+  return budget === 0 ? "No limit" : `Up to ${aed(budget)}`;
+}
+
+export default function CarJourney({ initial, emirate, consents, onSubmitQuote, onOpenMyAlFuttaim }: Props) {
+  const [stage, setStage] = useState<"questions" | "results">("questions");
+  const [draft, setDraft] = useState<CarAnswers>(initial);
+  const [answers, setAnswers] = useState<CarAnswers>(initial);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [quoteStage, setQuoteStage] = useState<"closed" | "form" | "done">("closed");
+  const [quoteConsents, setQuoteConsents] = useState<string[]>([]);
+  const [testDrive, setTestDrive] = useState(true);
+  const [contact, setContact] = useState<"Email" | "Phone" | "WhatsApp">("Email");
+  const [reference, setReference] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const visibleLimit = 9;
+
+  const { cars, overBudget } = matchingCars(answers);
+  const selectedCars = cars.filter((car) => selected.includes(carKey(car)));
+  const quoteCars = selectedCars.length > 0 ? selectedCars : cars.slice(0, 1);
+  const minDown = answers.condition === "used" ? minDownPayment.used : minDownPayment.new;
+  const insurance = cars[0] ? insuranceEstimate(cars[0].price) : null;
+  const flexDrive = quoteCars.some((car) => car.make === "Toyota" || car.make === "Lexus");
+  const quoteBusinesses = [
+    ...new Set(quoteCars.map((car) => dealerFor(car.make))),
+    ...(answers.payment === "finance" ? ["Al-Futtaim Finance"] : []),
+    ...(answers.tradeIn || answers.condition === "used" ? ["Al-Futtaim Automall"] : []),
+  ];
+
+  function update<K extends keyof CarAnswers>(key: K, value: CarAnswers[K]) {
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      // Keep the down payment at or above the legal / usual minimum for the chosen condition.
+      const floor = next.condition === "used" ? minDownPayment.used : minDownPayment.new;
+      if (next.downPct < floor) next.downPct = floor;
+      return next;
+    });
+  }
+
+  function showOptions(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAnswers(draft);
+    setSelected([]);
+    setShowAll(false);
+    setStage("results");
+  }
+
+  function toggleCar(key: string) {
+    setSelected((current) => current.includes(key) ? current.filter((item) => item !== key) : current.length >= 3 ? current : [...current, key]);
+  }
+
+  function openQuote() {
+    setQuoteConsents(consents.filter((item) => item.granted).map((item) => item.business));
+    setQuoteStage("form");
+  }
+
+  function submitQuote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const tradeInCar = String(form.get("tradeInCar") ?? "").trim();
+    const ref = `AF-CAR-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    // Contact details stay on this screen only; the request keeps the car choices and answers.
+    onSubmitQuote({
+      ref,
+      createdAt: new Date().toISOString(),
+      emirate,
+      kind: "car",
+      status: 0,
+      contactMethod: contact,
+      businesses: quoteBusinesses,
+      items: [
+        ...quoteCars.map((car) => ({ brand: carKey(car), section: "Choose your car" })),
+        ...(answers.payment === "finance" ? [{ brand: "Al-Futtaim Finance", section: "Finance it" }] : []),
+        ...(answers.tradeIn || answers.condition === "used" ? [{ brand: "Al-Futtaim Automall", section: answers.condition === "used" ? "Used car" : "Trade in" }] : []),
+      ],
+      car: {
+        answers,
+        models: quoteCars.map((car) => ({ make: car.make, name: car.name, price: car.price })),
+        testDrive,
+        ...(tradeInCar ? { tradeInCar } : {}),
+      },
+    });
+    setReference(ref);
+    setQuoteStage("done");
+  }
+
+  if (stage === "questions") {
+    return <form className="moving-questions" onSubmit={showOptions}>
+      <p className="car-intro">Answer a few questions and we’ll show the Al-Futtaim cars that fit your budget, with cash or finance costs. Anything you mentioned is already filled in.</p>
+      <fieldset className="question-group">
+        <legend><span>1</span> New or used?</legend>
+        <div className="choice-row">{(Object.keys(conditionLabels) as CarCondition[]).map((condition) => <button type="button" key={condition} className={`choice${draft.condition === condition ? " is-selected" : ""}`} aria-pressed={draft.condition === condition} onClick={() => update("condition", condition)}>{conditionLabels[condition]}</button>)}</div>
+      </fieldset>
+      <fieldset className="question-group">
+        <legend><span>2</span> Which brand?</legend>
+        <div className="choice-row">{(["any", ...carMakes] as (CarMake | "any")[]).map((make) => <button type="button" key={make} className={`choice${draft.make === make ? " is-selected" : ""}`} aria-pressed={draft.make === make} onClick={() => update("make", make)}>{make === "any" ? "Any brand" : make}</button>)}</div>
+      </fieldset>
+      <fieldset className="question-group">
+        <legend><span>3</span> What type of car?</legend>
+        <div className="choice-row">{(["any", ...carBodies] as (CarBody | "any")[]).map((body) => <button type="button" key={body} className={`choice${draft.body === body ? " is-selected" : ""}`} aria-pressed={draft.body === body} onClick={() => update("body", body)}>{body === "any" ? "Any type" : body}</button>)}</div>
+        <p className="question-sub">Engine</p>
+        <div className="choice-row">{(["any", ...carFuels] as (CarFuel | "any")[]).map((fuel) => <button type="button" key={fuel} className={`choice${draft.fuel === fuel ? " is-selected" : ""}`} aria-pressed={draft.fuel === fuel} onClick={() => update("fuel", fuel)}>{fuel === "any" ? "Any" : fuel}</button>)}</div>
+      </fieldset>
+      <fieldset className="question-group">
+        <legend><span>4</span> What’s your budget?</legend>
+        <div className="choice-row">
+          {budgetOptions.map((budget) => <button type="button" key={budget} className={`choice${draft.budget === budget ? " is-selected" : ""}`} aria-pressed={draft.budget === budget} onClick={() => update("budget", budget)}>{budgetLabel(budget)}</button>)}
+          {!budgetOptions.includes(draft.budget) && <button type="button" className="choice is-selected" aria-pressed>{budgetLabel(draft.budget)}</button>}
+        </div>
+        <p className="question-hint">Maximum car price. With finance, we also show the down payment and an estimated monthly payment.</p>
+      </fieldset>
+      <fieldset className="question-group">
+        <legend><span>5</span> Do you have a car to trade in?</legend>
+        <div className="choice-row">{[true, false].map((value) => <button type="button" key={String(value)} className={`choice${draft.tradeIn === value ? " is-selected" : ""}`} aria-pressed={draft.tradeIn === value} onClick={() => update("tradeIn", value)}>{value ? "Yes, trade in my car" : "No"}</button>)}</div>
+        {draft.tradeIn && <p className="question-hint">Al-Futtaim Automall values any make and year; the value is taken off the price of your next car.</p>}
+      </fieldset>
+      <fieldset className="question-group">
+        <legend><span>6</span> How will you pay?</legend>
+        <div className="choice-row">{(["cash", "finance"] as Payment[]).map((payment) => <button type="button" key={payment} className={`choice${draft.payment === payment ? " is-selected" : ""}`} aria-pressed={draft.payment === payment} onClick={() => update("payment", payment)}>{payment === "cash" ? "Cash buyer" : "Finance"}</button>)}</div>
+        {draft.payment === "finance" && <>
+          <p className="question-sub">Down payment</p>
+          <div className="choice-row">{downPaymentOptions.map((pct) => { const floor = draft.condition === "used" ? minDownPayment.used : minDownPayment.new; return <button type="button" key={pct} disabled={pct < floor} className={`choice${draft.downPct === pct ? " is-selected" : ""}`} aria-pressed={draft.downPct === pct} onClick={() => update("downPct", pct)}>{pct}%</button>; })}</div>
+          <p className="question-sub">Repayment period</p>
+          <div className="choice-row">{termOptions.map((months) => <button type="button" key={months} className={`choice${draft.termMonths === months ? " is-selected" : ""}`} aria-pressed={draft.termMonths === months} onClick={() => update("termMonths", months)}>{months} months</button>)}</div>
+          <p className="question-hint">UAE rules: at least 20% down on a new car (banks usually ask ~30% on used) and up to 60 months.</p>
+        </>}
+      </fieldset>
+      <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my options <span aria-hidden="true">↗</span></button></div>
+    </form>;
+  }
+
+  return <div className="car-journey">
+    <div className="car-answers">
+      <p>{conditionLabels[answers.condition]} · {answers.make === "any" ? "Any brand" : answers.make} · {answers.body === "any" ? "Any type" : answers.body}{answers.fuel !== "any" ? ` · ${answers.fuel}` : ""} · {budgetLabel(answers.budget)} · {answers.payment === "cash" ? "Cash" : `Finance ${answers.downPct}% down, ${answers.termMonths} months`}{answers.tradeIn ? " · Trade-in" : ""}</p>
+      <button type="button" className="text-button" onClick={() => { setDraft(answers); setStage("questions"); }}>Change answers <span aria-hidden="true">↗</span></button>
+    </div>
+
+    {answers.condition === "used" && <article className="recommendation car-used">
+      <div className="recommendation-top"><span className="provider-wordmark">Al-Futtaim Automall</span><span className="concept-tag">Used cars · Al-Futtaim</span></div>
+      <h3>Inspected used cars {answers.budget ? `up to ${aed(answers.budget)}` : "for any budget"}</h3>
+      <p className="recommendation-description">Automall is Al-Futtaim’s used-car retailer, with stock you can search online by make, body type and price{answers.payment === "finance" ? " and finance arranged through its partner banks" : ""}. Banks usually ask for about 30% down on a used car.</p>
+      <a className="secondary-button" href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Browse Automall <span aria-hidden="true">↗</span></a>
+    </article>}
+
+    <div className="car-section-head">
+      <h3>{answers.condition === "used" ? "Or compare new models" : "Cars for your budget"}</h3>
+      <p>{overBudget
+        ? `Nothing matches a budget of ${aed(answers.budget)} — here are the closest options above it.`
+        : `${cars.length} ${cars.length === 1 ? "model" : "models"} from Al-Futtaim brands · tick up to 3 to compare in one quotation`}</p>
+    </div>
+    {cars.length === 0 ? <div className="no-match"><span className="no-match-mark">—</span><div><h3>No model matches these choices.</h3><p>Try another brand, type or engine.</p></div></div>
+      : <div className="recommendation-grid">{(showAll ? cars : cars.slice(0, visibleLimit)).map((car) => {
+        const key = carKey(car);
+        const isSelected = selected.includes(key);
+        const finance = financeSummary(car.price, answers.downPct, answers.termMonths);
+        return <article className={`recommendation car-card${isSelected ? " is-selected" : ""}`} key={key}>
+          <div className="recommendation-top"><span className="provider-wordmark">{key}</span><span className="concept-tag">{car.fuel}</span></div>
+          <p className="recommendation-label">{car.body} · {dealerFor(car.make)}</p>
+          <p className="car-price">From {aed(car.price)}<span> · indicative starting price</span></p>
+          {answers.payment === "finance"
+            ? <p className="car-finance"><strong>≈ {aed(finance.low)}–{finance.high.toLocaleString("en-AE")} / month</strong><span>{aed(finance.down)} down ({answers.downPct}%) · {answers.termMonths} months · indicative flat rate 1.99–3.25%</span></p>
+            : <p className="car-finance"><strong>Cash price from {aed(car.price)}</strong><span>Ask the dealer about cash offers and current promotions</span></p>}
+          {overBudget && <p className="availability-note">Above your budget of {aed(answers.budget)}.</p>}
+          <div className="car-actions">
+            <a className="secondary-button" href={car.href} target="_blank" rel="noreferrer">View {car.make} <span aria-hidden="true">↗</span></a>
+            <label className="car-compare"><input type="checkbox" checked={isSelected} disabled={!isSelected && selected.length >= 3} onChange={() => toggleCar(key)} /> Add to my quotation</label>
+          </div>
+        </article>;
+      })}</div>}
+    {!showAll && cars.length > visibleLimit && <button type="button" className="secondary-button car-show-all" onClick={() => setShowAll(true)}>Show all {cars.length} models <span aria-hidden="true">↓</span></button>}
+
+    <div className="car-steps">
+      <h3>Your next steps</h3>
+      <ol>
+        <li><strong>Choose up to 3 cars</strong><span>{selected.length > 0 ? `${selected.length} selected: ${selected.join(", ")}` : `None ticked yet — the quotation will use ${cars[0] ? carKey(cars[0]) : "your top match"}.`}</span></li>
+        {answers.condition === "used" && <li><strong>Browse used cars · Al-Futtaim Automall</strong><span>Inspected used cars {answers.budget ? `up to ${aed(answers.budget)}` : "at every budget"}, searchable online by make, type and price. <a href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Automall ↗</a></span></li>}
+        {answers.tradeIn && <li><strong>Value your current car · Al-Futtaim Automall</strong><span>Free online valuation, then an inspection at a showroom; the trade-in value is deducted from your next car. <a href="https://www.automall.ae/en/news/how-to-trade-in-your-car" target="_blank" rel="noreferrer">How trade-in works ↗</a></span></li>}
+        {answers.payment === "finance" && <li><strong>Arrange finance · Al-Futtaim Finance</strong><span>Car finance regulated by the UAE Central Bank, at least {minDown}% down, up to 60 months.{flexDrive ? " Toyota and Lexus buyers can also ask about Flex Drive: lower payments in the first two years." : ""} <a href="https://www.alfuttaim.com/en/our-brands/al-futtaim-finance/" target="_blank" rel="noreferrer">Al-Futtaim Finance ↗</a></span></li>}
+        <li><strong>Insure it · Orient Insurance</strong><span>{insurance ? `Comprehensive cover is typically about ${aed(insurance.low)}–${insurance.high.toLocaleString("en-AE")} a year for a ${aed(cars[0].price)} car (1.5–3% of its value).` : "Comprehensive cover is typically 1.5–3% of the car’s value a year."} <a href="https://www.insuranceuae.com/car-insurance/" target="_blank" rel="noreferrer">Orient car insurance ↗</a></span></li>
+        <li><strong>Look after it · Al-Futtaim Auto Centers</strong><span>Servicing for every make across the UAE once you drive away.</span></li>
+      </ol>
+    </div>
+
+    {cars.length > 0 && <div className="package-cta">
+      <div><p className="eyebrow">ONE AL-FUTTAIM · YOUR QUOTATION</p><h3>Get one quotation for {quoteCars.length} {quoteCars.length === 1 ? "car" : "cars"}{answers.payment === "finance" ? ", finance" : ""}{answers.tradeIn ? " and trade-in" : ""}</h3><p>One concierge asks the dealer{answers.payment === "finance" ? ", Al-Futtaim Finance" : ""}{answers.tradeIn ? " and Automall" : ""} for you and brings everything back in My Al-Futtaim.</p></div>
+      <button type="button" className="primary-button" onClick={openQuote}>Request a quotation <span aria-hidden="true">↗</span></button>
+    </div>}
+
+    <details className="offer-sources">
+      <summary>Where do these prices and rules come from?</summary>
+      <p>Starting prices are indicative: Toyota from Toyota UAE, other brands from UAE price-listing sites, which sometimes disagree. Monthly payments use indicative flat rates (1.99–3.25%) and are not a loan offer. Final prices, rates and approval come from the dealer and the lender.</p>
+      <ul>{carSources.map((source) => <li key={source.href}><a href={source.href} target="_blank" rel="noreferrer">{source.label}</a></li>)}</ul>
+    </details>
+
+    {/* Rendered into <body>: the results section's entrance animation would otherwise trap the fixed overlay. */}
+    {quoteStage !== "closed" && createPortal(<div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setQuoteStage("closed"); }}>
+      <section className="handoff-modal package-modal" role="dialog" aria-modal="true" aria-labelledby="car-quote-title">
+        <button className="modal-close" type="button" aria-label="Close" onClick={() => setQuoteStage("closed")}>×</button>
+        {quoteStage === "form" ? <form onSubmit={submitQuote}>
+          <p className="eyebrow">DEMO · CAR QUOTATION · {emirate.toUpperCase()}</p>
+          <h2 id="car-quote-title">Request a quotation</h2>
+          <p className="modal-copy">One Al-Futtaim concierge gathers the car price{answers.payment === "finance" ? ", your finance offer" : ""}{answers.tradeIn ? " and a trade-in valuation" : ""} into one quotation. This is a demo: nothing is sent or stored.</p>
+          <fieldset className="package-section">
+            <legend><span>1</span> Your cars</legend>
+            {quoteCars.map((car) => { const finance = financeSummary(car.price, answers.downPct, answers.termMonths); return <div className="package-item" key={carKey(car)}><span><strong>{carKey(car)}</strong>From {aed(car.price)}{answers.payment === "finance" ? ` · ≈ ${aed(finance.low)}–${finance.high.toLocaleString("en-AE")}/month with ${aed(finance.down)} down` : " · cash"}</span></div>; })}
+            <div className="choice-row car-testdrive"><span>Book a test drive?</span>{[true, false].map((value) => <button type="button" key={String(value)} className={`choice${testDrive === value ? " is-selected" : ""}`} aria-pressed={testDrive === value} onClick={() => setTestDrive(value)}>{value ? "Yes" : "No"}</button>)}</div>
+          </fieldset>
+          {answers.tradeIn && <fieldset className="package-section">
+            <legend><span>2</span> Your trade-in</legend>
+            <label className="modal-input-label">Current car <em>(make, model, year)</em><input name="tradeInCar" placeholder="e.g. Nissan Altima 2019, 85,000 km" /></label>
+          </fieldset>}
+          <fieldset className="package-section">
+            <legend><span>{answers.tradeIn ? 3 : 2}</span> How should the concierge reach you?</legend>
+            <div className="choice-row">{(["Email", "Phone", "WhatsApp"] as const).map((method) => <button type="button" key={method} className={`choice${contact === method ? " is-selected" : ""}`} aria-pressed={contact === method} onClick={() => setContact(method)}>{method}</button>)}</div>
+            <div className="package-fields">
+              <label className="modal-input-label">Your name<input required name="name" autoComplete="name" placeholder="Name" /></label>
+              {contact === "Email"
+                ? <label className="modal-input-label">Email address<input required name="email" type="email" autoComplete="email" placeholder="you@example.com" /></label>
+                : <label className="modal-input-label">Mobile number<input required name="phone" type="tel" autoComplete="tel" placeholder="+971 5X XXX XXXX" /></label>}
+            </div>
+          </fieldset>
+          <fieldset className="package-section">
+            <legend><span>{answers.tradeIn ? 4 : 3}</span> Consent</legend>
+            {quoteBusinesses.map((business) => { const remembered = consents.some((item) => item.business === business && item.granted); return <label className="consent-row" key={business}><input required type="checkbox" checked={quoteConsents.includes(business)} onChange={(event) => setQuoteConsents(event.target.checked ? [...quoteConsents, business] : quoteConsents.filter((item) => item !== business))} /><span>I agree that the Al-Futtaim concierge may share my name, contact details and car request with <strong>{business}</strong> so they can prepare my quotation.{remembered && <em className="consent-remembered"> Already given — manage in My Al-Futtaim.</em>}</span></label>; })}
+            <label className="consent-row"><input required type="checkbox" /><span>I understand this is a prototype and no information will actually be sent.</span></label>
+          </fieldset>
+          <button className="primary-button modal-submit" type="submit">Request quotation <span aria-hidden="true">↗</span></button>
+        </form> : <div className="success-state package-success">
+          <span className="success-mark">✓</span>
+          <p className="eyebrow">DEMO ONLY · REF {reference}</p>
+          <h2 id="car-quote-title">Quotation requested.</h2>
+          <p>In a live service, one Al-Futtaim concierge would gather your quotation. Your contact details were not sent or stored.</p>
+          <div className="package-summary">
+            <p className="package-step-name">What would happen next</p>
+            <ol>
+              <li>The dealer prepares an on-the-road price for {quoteCars.map(carKey).join(", ")}{testDrive ? " and books your test drive" : ""}.</li>
+              {answers.payment === "finance" && <li>Al-Futtaim Finance prepares a finance offer: {answers.downPct}% down over {answers.termMonths} months.</li>}
+              {answers.tradeIn && <li>Automall values your current car and deducts it from the price.</li>}
+              <li>You review one combined quotation in My Al-Futtaim and choose.</li>
+            </ol>
+          </div>
+          <button type="button" className="secondary-button" onClick={() => { setQuoteStage("closed"); onOpenMyAlFuttaim(); }}>Open My Al-Futtaim</button>
+        </div>}
+      </section>
+    </div>, document.body)}
+  </div>;
+}

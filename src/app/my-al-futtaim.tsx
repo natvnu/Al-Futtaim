@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { BusinessOrder, ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, ageGroupLabels, businessUnitPrices, carPlanLabels, carPlanOf, childAgesOf, householdLabels, movingNewCars, requestStatuses, schoolFeeFor, schoolLabels, timingLabels } from "./concierge-store";
+import { CarMake, dealerFor, financeSummary, insuranceEstimate } from "./car-journey-data";
+import { BusinessOrder, CarQuote, ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, ageGroupLabels, businessUnitPrices, carPlanLabels, carPlanOf, childAgesOf, householdLabels, movingNewCars, requestStatuses, schoolFeeFor, schoolLabels, timingLabels } from "./concierge-store";
 
 type Props = {
   savedPlan: SavedMovingPlan | null;
@@ -81,7 +82,8 @@ function formatAed(value: number) {
 }
 
 function formatEstimate(estimate: Pick<Estimate, "low" | "high" | "period">) {
-  return `AED ${formatAed(estimate.low)}–${formatAed(estimate.high)} ${periodLabels[estimate.period]}`;
+  const amount = estimate.low === estimate.high ? formatAed(estimate.low) : `${formatAed(estimate.low)}–${formatAed(estimate.high)}`;
+  return `AED ${amount} ${periodLabels[estimate.period]}`;
 }
 
 function estimateTotals(parts: OfferPart[]) {
@@ -103,6 +105,7 @@ function estimateTotals(parts: OfferPart[]) {
 
 // Which Al-Futtaim business prepares the offer for a plan item.
 function businessForItem(item: { brand: string; section: string }) {
+  if (item.section === "Choose your car") return dealerFor(item.brand.split(" ")[0] as CarMake);
   if (item.section === "Find a home") return "Dubai Festival City";
   if (item.brand.startsWith("Toyota ")) return "Toyota (Al-Futtaim Motors)";
   if (item.brand.startsWith("Orient")) return "Orient Insurance";
@@ -111,7 +114,36 @@ function businessForItem(item: { brand: string; section: string }) {
 
 // Describes what each business's part of the offer would cover. No prices are invented:
 // each business quotes its own.
-function describeOfferLine(item: { brand: string; section: string }, answers?: MovingAnswers, order?: BusinessOrder): OfferLine {
+function describeOfferLine(item: { brand: string; section: string }, answers?: MovingAnswers, order?: BusinessOrder, car?: CarQuote): OfferLine {
+  if (car && item.section === "Choose your car") {
+    const model = car.models.find((entry) => `${entry.make} ${entry.name}` === item.brand);
+    const plan = car.answers;
+    const finance = model ? financeSummary(model.price, plan.downPct, plan.termMonths) : null;
+    const insurance = model ? insuranceEstimate(model.price) : null;
+    return {
+      title: `${item.brand} — on-the-road price`,
+      covers: [
+        "Grade, colour, registration and delivery date",
+        ...(car.testDrive ? ["Test drive booked by the dealer"] : []),
+        ...(plan.payment === "finance" && finance ? [`Finance: AED ${formatAed(finance.down)} down (${plan.downPct}%), about AED ${formatAed(finance.low)}–${formatAed(finance.high)} a month over ${plan.termMonths} months`] : ["Cash price and current promotions"]),
+        ...(insurance ? [`Insurance: about AED ${formatAed(insurance.low)}–${formatAed(insurance.high)} a year (1.5–3% of value)`] : []),
+      ],
+      ...(model ? { estimate: { low: model.price, high: model.price, period: "one-off" as const, basis: "Indicative starting price; higher grades and options cost more" } } : {}),
+    };
+  }
+  if (car && item.section === "Finance it") {
+    const makes = car.models.map((model) => model.make);
+    return {
+      title: `Car finance: ${car.answers.downPct}% down over ${car.answers.termMonths} months`,
+      covers: ["Flat rate, total cost and approval conditions", ...(makes.some((make) => make === "Toyota" || make === "Lexus") ? ["Flex Drive option for Toyota and Lexus: lower payments in the first two years"] : [])],
+      noEstimate: "Monthly payment per car is shown above; Al-Futtaim Finance confirms the rate",
+    };
+  }
+  if (car && (item.section === "Trade in" || item.section === "Used car")) {
+    return item.section === "Used car"
+      ? { title: "Inspected used cars from Automall", covers: ["Stock within your budget", "Warranty and inspection report"], noEstimate: "Priced per car by Automall" }
+      : { title: `Trade-in valuation${car.tradeInCar ? ` for your ${car.tradeInCar}` : ""}`, covers: ["Online valuation, then inspection at a showroom", "Value deducted from your new car’s price"], noEstimate: "Valued by Automall after inspection — deducted from the price" };
+  }
   if (item.section === "Business order" && order) {
     const unitPrice = businessUnitPrices[item.brand]?.[order.item];
     return {
@@ -187,9 +219,9 @@ function offerParts(request: PackageRequest): OfferPart[] {
     const business = businessForItem(item);
     if (!request.businesses.includes(business)) continue;
     const part = parts.get(business) ?? { business, lines: [] };
-    const line = describeOfferLine(item, request.answers, request.order);
+    const line = describeOfferLine(item, request.answers, request.order, request.car);
     // Alternatives: two homes, two schools, two new cars, or several stores quoting the same business order.
-    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.brand.startsWith("Toyota ") ? "car" : null;
+    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.section === "Choose your car" || item.brand.startsWith("Toyota ") ? "car" : null;
     if (group && line.estimate) {
       line.group = group;
       if (estimatedAlternatives.has(group)) line.alternativeNote = `Alternative ${group} — only one is counted in the total`;
@@ -273,7 +305,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
               : requests.map((request) => <article className="my-af-request" key={request.ref}>
                 <div className="my-af-request-top">
                   <div>
-                    <p className="recommendation-label">{request.kind === "business" && request.order ? `Business order · ${request.order.quantity} ${request.order.item}` : `Move-in package · ${request.emirate}`}</p>
+                    <p className="recommendation-label">{request.kind === "business" && request.order ? `Business order · ${request.order.quantity} ${request.order.item}` : request.kind === "car" && request.car ? `Car quotation · ${request.car.models.map((model) => `${model.make} ${model.name}`).join(", ")}` : `Move-in package · ${request.emirate}`}</p>
                     <h3>Ref {request.ref}</h3>
                     <p className="my-af-meta">Requested {formatDate(request.createdAt)} · {request.businesses.length} {request.kind === "business" ? request.businesses.length === 1 ? "store" : "stores" : request.businesses.length === 1 ? "business" : "businesses"}{request.order?.neededBy ? ` · needed by ${formatDate(request.order.neededBy)}` : ""} · contact by {request.contactMethod === "WhatsApp" ? "WhatsApp" : request.contactMethod.toLowerCase()}</p>
                   </div>
@@ -358,7 +390,11 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
           {!decisionSent ? <>
             <p className="eyebrow">DEMO · ONE AL-FUTTAIM OFFER · REF {reviewRequest.ref}</p>
             <h2 id="offer-title">{viewOnly ? "Your combined offer" : "Review your combined offer"}</h2>
-            <p className="modal-copy">{reviewRequest.kind === "business"
+            <p className="modal-copy">{reviewRequest.kind === "car"
+              ? viewOnly
+                ? `Your car quotation, as you decided on ${reviewRequest.decision ? formatDate(reviewRequest.decision.decidedAt) : ""}. Come back to it any time, or change your choice.`
+                : `Your concierge gathered the dealer price${reviewRequest.car?.answers.payment === "finance" ? ", finance offer" : ""}${reviewRequest.car?.answers.tradeIn ? " and trade-in valuation" : ""} in one place. Accept the car you want and the services that go with it.`
+              : reviewRequest.kind === "business"
               ? viewOnly
                 ? `Your business quote for ${reviewRequest.order?.quantity} ${reviewRequest.order?.item}, as you decided on ${reviewRequest.decision ? formatDate(reviewRequest.decision.decidedAt) : ""}. Come back to it any time, or change your choice.`
                 : `Your concierge asked each store for a bulk quote on ${reviewRequest.order?.quantity} ${reviewRequest.order?.item}. Compare them and accept the one that suits your company — usually just one.`

@@ -7,6 +7,8 @@ import {
   writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
+import CarJourney from "./car-journey";
+import { CarAnswers, CarBody, CarFuel } from "./car-journey-data";
 
 type Need = "moving" | "business-retail" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
@@ -30,6 +32,7 @@ type SearchCriteria = {
   retailCategory: RetailCategory;
   giftCategory?: GiftCategory;
   businessOrder?: BusinessOrder;
+  carAnswers?: CarAnswers;
   household?: Household;
   carPlan?: CarPlan;
   school?: SchoolChoice;
@@ -819,7 +822,10 @@ export default function Home() {
     : resultNeeds.length === 0
       ? "Select at least one need to see relevant options."
       : "We haven’t connected a verified option for these needs yet.";
-  const resultsHeading = resultNeeds.includes("moving")
+  const carJourneyAnswers = resultNeeds.length === 1 && resultNeeds[0] === "car" ? submittedSearch?.carAnswers ?? null : null;
+  const resultsHeading = carJourneyAnswers
+    ? "Find your next car"
+    : resultNeeds.includes("moving")
     ? movingStage === "questions" ? "A few questions about your move" : `Your move to ${resultEmirate}`
     : resultNeeds.includes("business-retail")
     ? `Business order: ${businessOrderText}`
@@ -860,7 +866,9 @@ export default function Home() {
   const movingDoneCount = movingSections.filter((section) => movingDone.includes(section)).length;
   const packageItems = recommendations.filter((item) => packageSelection.includes(item.brand));
   const packageBusinesses = [...new Set(packageItems.map(packageBusinessFor))];
-  const resultsSummary = resultNeeds.includes("business-retail")
+  const resultsSummary = carJourneyAnswers
+    ? `Al-Futtaim Automotive · Toyota · Lexus · Honda · Volvo · BYD · ${resultEmirate}`
+    : resultNeeds.includes("business-retail")
     ? `Al-Futtaim fashion brands · corporate and bulk orders · ${resultEmirate}`
     : isMoving
     ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]}${resultSchool !== "none" ? ` · School: ${resultSchool === "either" ? "British or American" : schoolLabels[resultSchool].replace(" curriculum", "")}, ${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"} (${(resultChildAgesKey.split(",") as AgeGroup[]).map((age) => ageGroupLabels[age]).join(", ")})` : ""} · ${resultCarPlan === "rent" ? `Rent a car for ${resultRentalMonths} month${resultRentalMonths === 1 ? "" : "s"}` : carPlanLabels[resultCarPlan]}${resultTiming !== "unsure" ? ` · Moving ${timingLabels[resultTiming].toLowerCase()}` : ""} · ${resultEmirate}`
@@ -991,6 +999,20 @@ export default function Home() {
       retailCategory,
       giftCategory: resolveGiftCategory(normalized),
       ...(businessOrder ? { businessOrder } : {}),
+      // A plain "buy a car" request opens the car journey, pre-filled from what was typed.
+      ...(inferredNeeds.length === 1 && inferredNeeds[0] === "car" ? {
+        carAnswers: {
+          condition: "new",
+          make: mentionedMake ?? "any",
+          body: (/\bsuv\b|\b4x4\b|crossover/.test(normalized) ? "SUV" : /\bsedan\b|\bsaloon\b/.test(normalized) ? "Sedan" : /\bminivan\b|\bmpv\b|people carrier/.test(normalized) ? "Minivan" : /\bpick-?up\b|\btruck\b/.test(normalized) ? "Pickup" : "any") as CarBody | "any",
+          fuel: (/\belectric\b|\bev\b/.test(normalized) ? "Electric" : /\bhybrid\b/.test(normalized) ? "Hybrid" : "any") as CarFuel | "any",
+          budget: finalPriceMax ?? 0,
+          tradeIn: /\btrade[\s-]?in\b|\bpart[\s-]?exchange\b|\bmy (?:old|current) car\b/.test(normalized),
+          payment: /\bfinanc|\bloan\b|\binstal+ments?\b|\bmonthly\b|\bemi\b/.test(normalized) && !/\bcash\b/.test(normalized) ? "finance" : "cash",
+          downPct: Math.max(20, Math.min(50, Number(normalized.match(/\b(\d{2})\s*%\s*(?:down|deposit|downpayment|down payment)/)?.[1] ?? 20))),
+          termMonths: 60,
+        },
+      } : {}),
     };
     setJourney(inferredJourney);
     if (detectedEmirate) setEmirate(detectedEmirate);
@@ -1172,6 +1194,21 @@ export default function Home() {
     writeConsents(nextConsents);
     setBusinessReference(ref);
     setBusinessStage("done");
+  }
+
+  // Saves a request from any journey (e.g. a car quotation) and records the consents it was sent with.
+  function saveRequestWithConsents(request: PackageRequest) {
+    const nextRequests = [request, ...requests];
+    setRequests(nextRequests);
+    writeRequests(nextRequests);
+    const now = new Date().toISOString();
+    const updated = new Map(consents.map((item) => [item.business, item]));
+    for (const business of request.businesses) {
+      if (!updated.get(business)?.granted) updated.set(business, { business, granted: true, updatedAt: now });
+    }
+    const nextConsents = [...updated.values()];
+    setConsents(nextConsents);
+    writeConsents(nextConsents);
   }
 
   function advanceRequest(ref: string) {
@@ -1377,7 +1414,14 @@ export default function Home() {
         <div className="results-header"><div><p className="eyebrow">{isMoving && movingStage === "questions" ? "A FEW QUICK QUESTIONS" : `A FIRST LOOK · ${resultEmirate.toUpperCase()}`}</p><h2 id="results-heading">{resultsHeading}</h2><p className="results-subtitle">{isMoving && movingStage === "questions" ? "We’ve filled in what we could from your message. Change anything that isn’t right." : resultsSummary}</p></div>{isMoving && movingStage === "plan"
           ? <button type="button" className="text-button" onClick={() => setMovingStage("questions")}>Change answers <span aria-hidden="true">↗</span></button>
           : <button type="button" className="text-button" onClick={editAnswers}>Edit request <span aria-hidden="true">↗</span></button>}</div>
-        {isMoving && movingStage === "questions" ? <form className="moving-questions" onSubmit={(event) => { event.preventDefault(); showMovingPlan(movingDraft, movingDone); }}>
+        {carJourneyAnswers ? <CarJourney
+          key={searchCount}
+          initial={carJourneyAnswers}
+          emirate={resultEmirate}
+          consents={consents}
+          onSubmitQuote={saveRequestWithConsents}
+          onOpenMyAlFuttaim={() => { window.location.hash = "my-al-futtaim"; }}
+        /> : isMoving && movingStage === "questions" ? <form className="moving-questions" onSubmit={(event) => { event.preventDefault(); showMovingPlan(movingDraft, movingDone); }}>
           <fieldset className="question-group">
             <legend><span>1</span> Where are you moving to?</legend>
             <div className="choice-row">{supportedEmirates.map((name) => <button type="button" key={name} className={`choice${movingDraft.emirate === name ? " is-selected" : ""}`} aria-pressed={movingDraft.emirate === name} onClick={() => setMovingDraft({ ...movingDraft, emirate: name })}>{name}</button>)}</div>
@@ -1481,7 +1525,7 @@ export default function Home() {
         </div> : <div className="no-match"><span className="no-match-mark">—</span><div><h3>{noMatchTitle}</h3><p>{noMatchDescription} Your selection hasn’t been sent anywhere.</p></div></div>}
         {isMoving && movingStage === "plan" && !movingHasHome && <p className="unmatched-note">{resultEmirate !== "Dubai" ? `The homes verified in this prototype are in Dubai Festival City, so no home in ${resultEmirate} is shown.` : "No verified home matches that bedroom and rent/buy combination, so the home step is left out."}</p>}
         {recommendations.length > 0 && resultNeeds.includes("planning") && <p className="unmatched-note">Broader planning is not connected to a verified option here yet, so we have left it unmatched.</p>}
-        <p className="prototype-disclaimer">{resultNeeds.includes("business-retail") ? "Store links open each brand’s UAE online store. Indicative prices come from the brands’ UAE sites and exclude corporate discounts; bulk pricing, sizes and delivery are confirmed by each store. Nothing is ordered or sent." : resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
+        {!carJourneyAnswers && <p className="prototype-disclaimer">{resultNeeds.includes("business-retail") ? "Store links open each brand’s UAE online store. Indicative prices come from the brands’ UAE sites and exclude corporate discounts; bulk pricing, sizes and delivery are confirmed by each store. Nothing is ordered or sent." : resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>}
       </section>}
       </>}
 

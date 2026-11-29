@@ -99,6 +99,37 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 .package-item strong{display:block;font-size:12px}
 .package-item span{color:var(--muted)}
 .package-item strong{color:var(--ink)}
+.choice:disabled{cursor:not-allowed;opacity:.4}
+.car-intro{margin:14px 0 2px;color:var(--muted);font-size:12px;line-height:1.6}
+.car-answers{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;padding:12px 15px;border:1px solid var(--line);background:#fff}
+.car-answers p{margin:0;color:var(--ink);font-size:12px;line-height:1.5}
+.car-used{margin-bottom:18px;border-color:#c6d4c8;background:#f7faf6}
+.car-used h3{margin:14px 0 0}
+.car-section-head{margin:4px 0 12px}
+.car-section-head h3{margin:0;font-family:var(--serif);font-size:22px;font-weight:500}
+.car-section-head p{margin:5px 0 0;color:var(--muted);font-size:11px}
+.car-card{display:flex;flex-direction:column}
+.car-card.is-selected{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.car-price{margin:4px 0 10px;color:var(--ink);font-family:var(--serif);font-size:20px}
+.car-price span{color:var(--muted);font-family:var(--sans);font-size:9px}
+.car-finance{display:grid;gap:3px;margin:0 0 12px;padding:9px 11px;background:#f7f4ef;border-left:2px solid var(--clay)}
+.car-finance strong{color:var(--ink);font-size:13px}
+.car-finance span{color:var(--muted);font-size:10px;line-height:1.45}
+.car-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding-top:4px}
+.car-compare{display:flex;align-items:center;gap:7px;color:var(--green);font-size:11px;font-weight:600;cursor:pointer}
+.car-compare input{width:15px;height:15px;accent-color:var(--green)}
+.car-show-all{margin-top:12px}
+.car-steps{margin-top:18px;padding:18px 20px;border:1px solid var(--line);background:#fff}
+.car-steps h3{margin:0 0 10px;font-family:var(--serif);font-size:20px;font-weight:500}
+.car-steps ol{margin:0;padding-left:20px}
+.car-steps li{padding:8px 0;border-top:1px solid #eef1ed;font-size:11px;line-height:1.55}
+.car-steps li:first-child{border-top:0}
+.car-steps li strong{display:block;color:var(--ink);font-size:12px}
+.car-steps li span{color:var(--muted)}
+.car-steps a{color:var(--green);font-weight:600;text-decoration:none}
+.car-testdrive{align-items:center;margin-top:12px}
+.car-testdrive>span{margin-right:6px;font-size:11px;font-weight:600}
+@media(max-width:600px){.car-answers{flex-direction:column;align-items:flex-start}.car-actions{flex-direction:column;align-items:flex-start}}
 .package-textarea{display:block;width:100%;margin-top:7px;padding:9px 11px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:12px;line-height:1.5;resize:vertical}
 .modal-input-label input[readonly]{background:#f6f6f3;color:var(--muted)}
 .package-answers{margin:0 0 4px;color:var(--muted);font-size:11px}
