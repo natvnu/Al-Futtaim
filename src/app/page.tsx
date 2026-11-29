@@ -1,6 +1,12 @@
 "use client";
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CarPlan, ConsentRecord, Household, MovingAnswers, PackageRequest, SavedMovingPlan,
+  carPlanLabels, clearAllConciergeData, householdLabels, readConsents, readRequests, readSavedMovingPlan,
+  writeConsents, writeRequests, writeSavedMovingPlan,
+} from "./concierge-store";
+import MyAlFuttaim from "./my-al-futtaim";
 
 type Need = "moving" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
@@ -10,34 +16,6 @@ type VehicleMake = "Any make" | "Toyota" | "Lexus" | "Honda" | "Volvo" | "BYD";
 type MedicalCover = "individual" | "family" | "not-sure";
 type RetailCategory = "clothing" | "shoes";
 type GiftCategory = "all" | "watches" | "fashion" | "home" | "toys" | "electronics" | "unsupported";
-type Household = "solo" | "couple" | "family";
-type CarPlan = "rent" | "buy" | "none";
-type MovingAnswers = { emirate: string; intent: "rent" | "buy"; bedrooms: string; household: Household; carPlan: CarPlan };
-type SavedMovingPlan = { answers: MovingAnswers; done: string[] };
-const movingPlanStorageKey = "af-concierge-moving-plan-v1";
-const householdLabels: Record<Household, string> = { solo: "Just me", couple: "Two of us", family: "Family with children" };
-const carPlanLabels: Record<CarPlan, string> = { rent: "Rent while I settle", buy: "Buy a car", none: "No car needed" };
-
-function readSavedMovingPlan(): SavedMovingPlan | null {
-  try {
-    const raw = window.localStorage.getItem(movingPlanStorageKey);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedMovingPlan;
-    return parsed?.answers?.emirate ? { answers: parsed.answers, done: Array.isArray(parsed.done) ? parsed.done : [] } : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeSavedMovingPlan(plan: SavedMovingPlan | null) {
-  try {
-    if (plan) window.localStorage.setItem(movingPlanStorageKey, JSON.stringify(plan));
-    else window.localStorage.removeItem(movingPlanStorageKey);
-  } catch {
-    // Storage can be unavailable (private mode, blocked site data); the plan still works for this visit.
-  }
-}
-
 type SearchCriteria = {
   journey: Journey;
   emirate: string;
@@ -308,10 +286,25 @@ export default function Home() {
   const [packageMonths, setPackageMonths] = useState<string[]>([]);
   const [packageContact, setPackageContact] = useState<"Email" | "Phone" | "WhatsApp">("Email");
   const [packageReference, setPackageReference] = useState("");
+  const [packageConsents, setPackageConsents] = useState<string[]>([]);
+  const [requests, setRequests] = useState<PackageRequest[]>([]);
+  const [consents, setConsents] = useState<ConsentRecord[]>([]);
+  const [view, setView] = useState<"concierge" | "my">("concierge");
 
   useEffect(() => {
     setSavedPlan(readSavedMovingPlan());
+    setRequests(readRequests());
+    setConsents(readConsents());
+    // "My Al-Futtaim" is reachable by link (#my-al-futtaim) and the browser back button.
+    const syncView = () => setView(window.location.hash === "#my-al-futtaim" ? "my" : "concierge");
+    syncView();
+    window.addEventListener("hashchange", syncView);
+    return () => window.removeEventListener("hashchange", syncView);
   }, []);
+
+  useEffect(() => {
+    if (view === "my") window.scrollTo({ top: 0 });
+  }, [view]);
 
   const resultJourney = submittedSearch?.journey ?? journey;
   const resultEmirate = submittedSearch?.emirate ?? emirate;
@@ -930,13 +923,76 @@ export default function Home() {
     setPackageSelection(recommendations.filter((item) => !movingDone.includes(item.label.split(" · ")[1])).map((item) => item.brand));
     const now = new Date();
     setPackageMonths(Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() + index, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })));
+    // Consent given once is remembered: businesses already allowed start ticked.
+    setPackageConsents(consents.filter((item) => item.granted).map((item) => item.business));
     setPackageStage("form");
   }
 
   function submitMovingPackage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setPackageReference(`AF-MOVE-${Math.random().toString(36).slice(2, 7).toUpperCase()}`);
+    const ref = `AF-MOVE-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const now = new Date().toISOString();
+    const request: PackageRequest = {
+      ref,
+      createdAt: now,
+      emirate: resultEmirate,
+      items: packageItems.map((item) => ({ brand: item.brand, section: item.label.split(" · ")[1] })),
+      businesses: packageBusinesses,
+      contactMethod: packageContact,
+      status: 0,
+    };
+    const nextRequests = [request, ...requests];
+    setRequests(nextRequests);
+    writeRequests(nextRequests);
+    const updated = new Map(consents.map((item) => [item.business, item]));
+    for (const business of packageBusinesses) {
+      const existing = updated.get(business);
+      if (!existing?.granted) updated.set(business, { business, granted: true, updatedAt: now });
+    }
+    const nextConsents = [...updated.values()];
+    setConsents(nextConsents);
+    writeConsents(nextConsents);
+    setPackageReference(ref);
     setPackageStage("done");
+  }
+
+  function advanceRequest(ref: string) {
+    const next = requests.map((item) => item.ref === ref ? { ...item, status: Math.min(item.status + 1, 3) } : item);
+    setRequests(next);
+    writeRequests(next);
+  }
+
+  function toggleConsent(business: string) {
+    const next = consents.map((item) => item.business === business ? { ...item, granted: !item.granted, updatedAt: new Date().toISOString() } : item);
+    setConsents(next);
+    writeConsents(next);
+  }
+
+  function clearAllMyData() {
+    clearAllConciergeData();
+    setSavedPlan(null);
+    setRequests([]);
+    setConsents([]);
+    setMovingDone([]);
+    setShowResults(false);
+  }
+
+  function goToConcierge() {
+    setView("concierge");
+    window.location.hash = "top";
+  }
+
+  function continuePlanFromMy() {
+    if (!savedPlan) return;
+    setView("concierge");
+    window.history.pushState(null, "", "#top");
+    showMovingPlan(savedPlan.answers, savedPlan.done);
+  }
+
+  function startPlanFromMy() {
+    goToConcierge();
+    setChatRequest("I'm moving to Dubai");
+    window.requestAnimationFrame(() => requestInputRef.current?.focus());
   }
 
   async function copyMovingPlan() {
@@ -1012,9 +1068,23 @@ export default function Home() {
           <span className="brand-mark">af</span>
           <span className="brand-name">Al-Futtaim <span>PERSONAL CONCIERGE</span></span>
         </a>
-        <div className="topbar-right"><span className="availability-dot" /> UAE · Prototype</div>
+        <div className="topbar-right">
+          <a className={`my-af-link${view === "my" ? " is-active" : ""}`} href="#my-al-futtaim" aria-current={view === "my" ? "page" : undefined}>My Al-Futtaim{requests.length > 0 && <span className="my-af-badge">{requests.length}</span>}</a>
+          <span className="topbar-status"><span className="availability-dot" /> UAE · Prototype</span>
+        </div>
       </header>
 
+      {view === "my" ? <MyAlFuttaim
+        savedPlan={savedPlan}
+        requests={requests}
+        consents={consents}
+        onContinuePlan={continuePlanFromMy}
+        onStartPlan={startPlanFromMy}
+        onAdvanceRequest={advanceRequest}
+        onToggleConsent={toggleConsent}
+        onClearAll={clearAllMyData}
+        onBack={goToConcierge}
+      /> : <>
       <section className="intro" id="top">
         <div className="intro-chat">
           <p className="eyebrow"><span>01</span> AL-FUTTAIM PERSONAL CONCIERGE</p>
@@ -1144,6 +1214,7 @@ export default function Home() {
         {recommendations.length > 0 && resultNeeds.includes("planning") && <p className="unmatched-note">Broader planning is not connected to a verified option here yet, so we have left it unmatched.</p>}
         <p className="prototype-disclaimer">{resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
       </section>}
+      </>}
 
       <footer className="footer"><span>AL-FUTTAIM · PERSONAL CONCIERGE</span><span>BUILT AROUND WHAT MATTERS TO YOU</span></footer>
 
@@ -1205,7 +1276,7 @@ export default function Home() {
             <fieldset className="package-section">
               <legend><span>4</span> Consent</legend>
               <p className="package-consent-intro">Give consent once, for each business in your package:</p>
-              {packageBusinesses.map((business) => <label className="consent-row" key={business}><input required type="checkbox" /><span>I agree that the Al-Futtaim concierge may share my name, contact details and move details with <strong>{business}</strong> so they can prepare an offer.</span></label>)}
+              {packageBusinesses.map((business) => { const remembered = consents.some((item) => item.business === business && item.granted); return <label className="consent-row" key={business}><input required type="checkbox" checked={packageConsents.includes(business)} onChange={(event) => setPackageConsents(event.target.checked ? [...packageConsents, business] : packageConsents.filter((item) => item !== business))} /><span>I agree that the Al-Futtaim concierge may share my name, contact details and move details with <strong>{business}</strong> so they can prepare an offer.{remembered && <em className="consent-remembered"> Already given — manage in My Al-Futtaim.</em>}</span></label>; })}
               <label className="consent-row"><input required type="checkbox" /><span>I understand this is a prototype and no information will actually be sent.</span></label>
             </fieldset>
 
