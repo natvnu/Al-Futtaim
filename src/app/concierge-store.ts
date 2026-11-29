@@ -3,10 +3,34 @@
 // references and consent choices.
 
 export type Household = "solo" | "couple" | "family";
-export type CarPlan = "rent" | "buy" | "none";
+// "buy" is the old value from before new/used were split; it meant a used car from Automall.
+export type CarPlan = "rent" | "new" | "used" | "none" | "buy";
+export type AgeGroup = "3-4" | "5-10" | "11-15" | "16-18";
+export type MoveTiming = "soon" | "1-3" | "3-6" | "unsure";
 export type SchoolChoice = "british" | "american" | "either" | "none";
 // school and children only apply to families; optional so plans saved before schooling existed still load.
-export type MovingAnswers = { emirate: string; intent: "rent" | "buy"; bedrooms: string; household: Household; carPlan: CarPlan; school?: SchoolChoice; children?: number };
+export type MovingAnswers = {
+  emirate: string;
+  intent: "rent" | "buy";
+  bedrooms: string;
+  household: Household;
+  carPlan: CarPlan;
+  school?: SchoolChoice;
+  children?: number;
+  childAges?: AgeGroup[];
+  rentalMonths?: number;
+  timing?: MoveTiming;
+};
+
+// Older saved plans may hold "buy" (used car) and no new fields; normalise them in one place.
+export function carPlanOf(answers?: Pick<MovingAnswers, "carPlan">): Exclude<CarPlan, "buy"> {
+  return !answers ? "rent" : answers.carPlan === "buy" ? "used" : answers.carPlan;
+}
+
+export function childAgesOf(answers?: Pick<MovingAnswers, "children" | "childAges">): AgeGroup[] {
+  const count = answers?.children ?? 1;
+  return Array.from({ length: count }, (_, index) => answers?.childAges?.[index] ?? "5-10");
+}
 export type SavedMovingPlan = { answers: MovingAnswers; done: string[] };
 
 export type PackageRequest = {
@@ -38,7 +62,43 @@ export type SearchRecord = {
 const maxSearches = 30;
 
 export const householdLabels: Record<Household, string> = { solo: "Just me", couple: "Two of us", family: "Family with children" };
-export const carPlanLabels: Record<CarPlan, string> = { rent: "Rent while I settle", buy: "Buy a car", none: "No car needed" };
+export const carPlanLabels: Record<CarPlan, string> = { rent: "Rent a car", new: "Buy a new car", used: "Buy a used car", none: "No car needed", buy: "Buy a used car" };
+export const ageGroupLabels: Record<AgeGroup, string> = { "3-4": "3–4 yrs", "5-10": "5–10 yrs", "11-15": "11–15 yrs", "16-18": "16–18 yrs" };
+export const timingLabels: Record<MoveTiming, string> = { soon: "Within a month", "1-3": "In 1–3 months", "3-6": "In 3–6 months", unsure: "Not sure yet" };
+export const rentalMonthOptions = [1, 3, 6, 12];
+
+// New cars suggested in a moving plan: Toyota models with a published UAE starting price.
+// Families get SUVs; everyone else gets sedans.
+export const movingNewCars = {
+  family: [
+    { brand: "Toyota RAV4", body: "Family SUV", price: 105_900, href: "https://www.toyota.ae/en/new-cars/rav4/" },
+    { brand: "Toyota Land Cruiser Prado", body: "Large family SUV", price: 199_900, href: "https://www.toyota.ae/en/new-cars/land-cruiser-prado/" },
+  ],
+  other: [
+    { brand: "Toyota Corolla", body: "Sedan", price: 76_900, href: "https://www.toyota.ae/en/new-cars/corolla/" },
+    { brand: "Toyota Camry", body: "Sedan", price: 122_900, href: "https://www.toyota.ae/en/new-cars/camry/" },
+  ],
+};
+
+// Tuition per child by age group, from each school's published 2025–26 fees.
+// DIS publishes per-year-group fees (KHDA). UAS publishes Pre-KG and a whole-school range only,
+// so its middle ages use the whole-school range and say so.
+export function schoolFeeFor(brand: string, age: AgeGroup): { low: number; high: number; stage: string } {
+  if (brand === "Deira International School") {
+    return {
+      "3-4": { low: 44_616, high: 44_616, stage: "FS1–FS2" },
+      "5-10": { low: 58_034, high: 63_057, stage: "Years 1–6" },
+      "11-15": { low: 63_057, high: 81_501, stage: "Years 7–11" },
+      "16-18": { low: 89_889, high: 89_889, stage: "Years 12–13 (IB Diploma)" },
+    }[age];
+  }
+  return {
+    "3-4": { low: 40_377, high: 40_377, stage: "Pre-KG" },
+    "5-10": { low: 40_377, high: 82_925, stage: "whole-school range (no per-grade figure published)" },
+    "11-15": { low: 40_377, high: 82_925, stage: "whole-school range (no per-grade figure published)" },
+    "16-18": { low: 81_021, high: 82_925, stage: "Grades 9–12" },
+  }[age];
+}
 export const schoolLabels: Record<SchoolChoice, string> = { british: "British curriculum", american: "American curriculum", either: "Not sure yet", none: "No school needed" };
 
 // Al-Futtaim Education Foundation schools, both in Dubai Festival City.

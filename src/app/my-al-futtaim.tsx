@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, alFuttaimSchools, carPlanLabels, householdLabels, requestStatuses, schoolLabels } from "./concierge-store";
+import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, ageGroupLabels, carPlanLabels, carPlanOf, childAgesOf, householdLabels, movingNewCars, requestStatuses, schoolFeeFor, schoolLabels, timingLabels } from "./concierge-store";
 
 type Props = {
   savedPlan: SavedMovingPlan | null;
@@ -47,6 +47,8 @@ const marketSources = [
   { label: "Pacific Prime — UAE family health insurance 2026", href: "https://www.pacificprime.com/blog/dubai-insurance-uae-family-health-insurance.html" },
   { label: "Shory — UAE medical insurance prices", href: "https://www.shory.com/individual-health-insurance/blog/uae-medical-insurance-prices-real-costs-that-most-expats-dont-know" },
   { label: "Deira International School — fees and payments (2025–26)", href: "https://www.disdubai.ae/fees-and-payments-dis" },
+  { label: "KHDA — Deira International School fees by year group", href: "https://web.khda.gov.ae/en/Education-Directory/Schools/School-Details?CenterID=124&Id=280" },
+  { label: "Toyota UAE — model pages with published starting prices", href: "https://www.toyota.ae/en/new-cars/rav4/" },
   { label: "Universal American School — fees (via doris.school)", href: "https://www.doris.school/schools/united-arab-emirates/universal-american-school" },
 ];
 
@@ -100,6 +102,7 @@ function estimateTotals(parts: OfferPart[]) {
 // Which Al-Futtaim business prepares the offer for a plan item.
 function businessForItem(item: { brand: string; section: string }) {
   if (item.section === "Find a home") return "Dubai Festival City";
+  if (item.brand.startsWith("Toyota ")) return "Toyota (Al-Futtaim Motors)";
   if (item.brand.startsWith("Orient")) return "Orient Insurance";
   return item.brand;
 }
@@ -122,28 +125,41 @@ function describeOfferLine(item: { brand: string; section: string }, answers?: M
     return { title: `Rental of a ${bedrooms}home at ${item.brand}`, covers: ["Available units and floor plans", "Annual rent, payment terms and move-in date"], estimate: rentEstimate(answers?.bedrooms) };
   }
   if (item.section === "Find a school") {
-    const school = alFuttaimSchools.find((entry) => entry.brand === item.brand);
-    const children = answers?.children ?? 1;
-    const childText = `${children === 3 ? "3+" : children} ${children === 1 ? "child" : "children"}`;
+    const ages = childAgesOf(answers);
+    const fees = ages.map((age) => ({ age, ...schoolFeeFor(item.brand, age) }));
+    const childText = `${ages.length === 3 ? "3+" : ages.length} ${ages.length === 1 ? "child" : "children"}`;
     return {
       title: `School places for ${childText} at ${item.brand}`,
-      covers: ["Availability by year group and start date", "Admission assessment", "Transport, uniform and meals (charged separately)"],
-      ...(school
-        ? { estimate: { low: school.feeLow * children, high: school.feeHigh * children, period: "year" as const, basis: `Published 2025–26 tuition per child (AED ${formatAed(school.feeLow)}–${formatAed(school.feeHigh)}) × ${childText}; actual fees depend on each child’s year group` } }
-        : {}),
+      covers: [...fees.map((fee, index) => `Child ${index + 1} (${ageGroupLabels[fee.age]}): ${fee.stage}`), "Transport, uniform and meals charged separately"],
+      estimate: {
+        low: fees.reduce((sum, fee) => sum + fee.low, 0),
+        high: fees.reduce((sum, fee) => sum + fee.high, 0),
+        period: "year",
+        basis: `Published 2025–26 tuition by age: ${fees.map((fee) => `AED ${fee.low === fee.high ? formatAed(fee.low) : `${formatAed(fee.low)}–${formatAed(fee.high)}`}`).join(" + ")}`,
+      },
+    };
+  }
+  const newCar = [...movingNewCars.family, ...movingNewCars.other].find((car) => car.brand === item.brand);
+  if (newCar) {
+    return {
+      title: `A new ${newCar.brand}`,
+      covers: [`${newCar.body} from the Toyota UAE range`, "Grade, colour and delivery date", "Trade-in and finance options"],
+      estimate: { low: newCar.price, high: newCar.price, period: "one-off", basis: "Published UAE starting price; higher grades and options cost more" },
     };
   }
   switch (item.brand) {
     case "IKEA": return { title: `Furniture for your ${bedrooms}home`, covers: ["Room-by-room furniture selection", family ? "Children’s rooms and storage" : "Storage and kitchen basics", "Delivery and assembly options"], estimate: furnitureEstimate(answers?.bedrooms) };
     case "ACE": return { title: "Move-in essentials kit", covers: ["Tools and hardware for assembling and hanging", "Cleaning and everyday essentials"], estimate: { low: 1_000, high: 2_500, period: "one-off", basis: "Typical small household essentials when setting up a Dubai home" } };
     case "Toys\"R\"Us UAE": return { title: "Toys and school essentials", covers: ["Toys and baby items", "School essentials for the new term"], noEstimate: "No reliable public market range — depends entirely on what you choose" };
-    case "Hertz UAE": return {
-      title: "Car rental while you settle",
-      covers: ["Monthly or short-term rental", family ? "A vehicle with room for the family" : "A vehicle class to suit you"],
-      estimate: family
-        ? { low: 2_400, high: 3_500, period: "month", basis: "Typical monthly rental for a compact SUV in Dubai" }
-        : { low: 1_500, high: 2_800, period: "month", basis: "Typical monthly rental for an economy or compact sedan in Dubai" },
-    };
+    case "Hertz UAE": {
+      const months = answers?.rentalMonths ?? 3;
+      const monthly = family ? { low: 2_400, high: 3_500, kind: "a compact SUV" } : { low: 1_500, high: 2_800, kind: "an economy or compact sedan" };
+      return {
+        title: `Car rental for ${months} month${months === 1 ? "" : "s"}`,
+        covers: [months >= 6 ? "Long-term rental contract" : "Short-term rental", family ? "A vehicle with room for the family" : "A vehicle class to suit you", ...(months === 12 ? ["Annual contracts are often cheaper per month"] : [])],
+        estimate: { low: monthly.low, high: monthly.high, period: "month", basis: `Typical monthly rental for ${monthly.kind} in Dubai · about AED ${formatAed(monthly.low * months)}–${formatAed(monthly.high * months)} over ${months} month${months === 1 ? "" : "s"}` },
+      };
+    }
     case "Al-Futtaim Automall": return { title: "Used car selection", covers: ["Inspected used cars matching your needs", "Warranty terms"], estimate: { low: 30_000, high: 62_000, period: "one-off", basis: "Popular used sedans in the UAE (e.g. 2021–2025 Corolla, budget family cars)" } };
     case "Orient Motor Insurance": return { title: "Motor insurance for your car", covers: ["Cover options, excess and add-ons"], estimate: { low: 1_200, high: 2_500, period: "year", basis: "Typical comprehensive cover for a family sedan in the UAE" } };
     case "Orient Insurance": return { title: family ? "Family medical cover" : answers?.household === "couple" ? "Medical cover for two" : "Individual medical cover", covers: ["Plan benefits and hospital network", "Eligibility for your visa"], estimate: medicalEstimate(answers?.household) };
@@ -160,10 +176,11 @@ function offerParts(request: PackageRequest): OfferPart[] {
     if (!request.businesses.includes(business)) continue;
     const part = parts.get(business) ?? { business, lines: [] };
     const line = describeOfferLine(item, request.answers);
-    if ((item.section === "Find a home" || item.section === "Find a school") && line.estimate) {
-      line.group = item.section;
-      if (estimatedAlternatives.has(item.section)) line.alternativeNote = `Alternative ${item.section === "Find a home" ? "home" : "school"} — only one is counted in the total`;
-      estimatedAlternatives.add(item.section);
+    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.brand.startsWith("Toyota ") ? "car" : null;
+    if (group && line.estimate) {
+      line.group = group;
+      if (estimatedAlternatives.has(group)) line.alternativeNote = `Alternative ${group} — only one is counted in the total`;
+      estimatedAlternatives.add(group);
     }
     part.lines.push(line);
     parts.set(business, part);
@@ -227,7 +244,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
               <div>
                 <p className="recommendation-label">Moving home · {savedPlan.answers.emirate}</p>
                 <h3>Your move to {savedPlan.answers.emirate}</h3>
-                <p className="my-af-meta">{savedPlan.answers.intent === "buy" ? "Buy" : "Rent"} · {savedPlan.answers.bedrooms === "Any" ? "Any bedrooms" : `${savedPlan.answers.bedrooms} bedroom${savedPlan.answers.bedrooms === "1" ? "" : "s"}`} · {householdLabels[savedPlan.answers.household]}{savedPlan.answers.household === "family" && savedPlan.answers.school && savedPlan.answers.school !== "none" ? ` · ${schoolLabels[savedPlan.answers.school] === "Not sure yet" ? "British or American school" : schoolLabels[savedPlan.answers.school]}` : ""} · {carPlanLabels[savedPlan.answers.carPlan]}</p>
+                <p className="my-af-meta">{savedPlan.answers.intent === "buy" ? "Buy" : "Rent"} · {savedPlan.answers.bedrooms === "Any" ? "Any bedrooms" : `${savedPlan.answers.bedrooms} bedroom${savedPlan.answers.bedrooms === "1" ? "" : "s"}`} · {householdLabels[savedPlan.answers.household]}{savedPlan.answers.household === "family" && savedPlan.answers.school && savedPlan.answers.school !== "none" ? ` · ${schoolLabels[savedPlan.answers.school] === "Not sure yet" ? "British or American school" : schoolLabels[savedPlan.answers.school]}` : ""} · {carPlanOf(savedPlan.answers) === "rent" ? `Rent a car for ${savedPlan.answers.rentalMonths ?? 3} months` : carPlanLabels[carPlanOf(savedPlan.answers)]}{savedPlan.answers.timing && savedPlan.answers.timing !== "unsure" ? ` · Moving ${timingLabels[savedPlan.answers.timing].toLowerCase()}` : ""}</p>
                 <p className="my-af-meta">{savedPlan.done.length} {savedPlan.done.length === 1 ? "step" : "steps"} done{savedPlan.done.length > 0 ? `: ${savedPlan.done.join(", ")}` : ""}</p>
               </div>
               <button type="button" className="secondary-button" onClick={onContinuePlan}>Continue plan <span aria-hidden="true">↗</span></button>

@@ -2,8 +2,8 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CarPlan, ConsentRecord, Household, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
-  alFuttaimSchools, carPlanLabels, clearAllConciergeData, schoolLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
+  AgeGroup, CarPlan, ConsentRecord, Household, MoveTiming, MovingAnswers, PackageRequest, SavedMovingPlan, SchoolChoice, SearchRecord,
+  ageGroupLabels, alFuttaimSchools, carPlanLabels, carPlanOf, childAgesOf, clearAllConciergeData, movingNewCars, rentalMonthOptions, schoolLabels, timingLabels, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
   writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
@@ -33,6 +33,9 @@ type SearchCriteria = {
   carPlan?: CarPlan;
   school?: SchoolChoice;
   children?: number;
+  childAges?: AgeGroup[];
+  rentalMonths?: number;
+  timing?: MoveTiming;
 };
 
 type Recommendation = {
@@ -195,6 +198,7 @@ function packageBusinessCount(items: Recommendation[]): number {
 
 // The Al-Futtaim business that would receive a package request for a given card.
 function packageBusinessFor(item: Recommendation): string {
+  if (item.brand.startsWith("Toyota ")) return "Toyota (Al-Futtaim Motors)";
   if (propertyOffers.some((offer) => offer.brand === item.brand)) return "Dubai Festival City";
   if (item.brand.startsWith("Orient")) return "Orient Insurance";
   return item.brand;
@@ -325,9 +329,12 @@ export default function Home() {
   const resultRetailCategory = submittedSearch?.retailCategory ?? retailCategory;
   const resultGiftCategory = submittedSearch?.giftCategory ?? "all";
   const resultHousehold = submittedSearch?.household ?? "solo";
-  const resultCarPlan = submittedSearch?.carPlan ?? "rent";
+  const resultCarPlan = carPlanOf({ carPlan: submittedSearch?.carPlan ?? "rent" });
   const resultSchool: SchoolChoice = resultHousehold === "family" ? submittedSearch?.school ?? "either" : "none";
   const resultChildren = submittedSearch?.children ?? 1;
+  const resultChildAgesKey = childAgesOf({ children: resultChildren, childAges: submittedSearch?.childAges }).join(",");
+  const resultRentalMonths = submittedSearch?.rentalMonths ?? 3;
+  const resultTiming: MoveTiming = submittedSearch?.timing ?? "unsure";
   useEffect(() => {
     if (showResults && searchCount > 0) {
       resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -361,16 +368,17 @@ export default function Home() {
       }
       if (resultSchool !== "none") {
         // Both Al-Futtaim schools are in Dubai Festival City; show them for any emirate so families can weigh the commute.
-        const childText = `${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"}`;
+        const ages = resultChildAgesKey.split(",") as AgeGroup[];
+        const childText = `${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"} (${ages.map((age) => ageGroupLabels[age]).join(", ")})`;
         for (const school of alFuttaimSchools.filter((item) => resultSchool === "either" || item.curriculum === resultSchool)) {
           steps.push({
             section: "Find a school",
             item: {
               brand: school.brand,
               label: school.label,
-              title: `A school place at ${school.brand}`,
+              title: resultChildren === 1 ? `A school place at ${school.brand}` : `School places at ${school.brand}`,
               description: school.description,
-              reason: `Moving to ${resultEmirate} · ${resultSchool === "either" ? "British or American curriculum" : schoolLabels[resultSchool]} · ${childText}`,
+              reason: `Moving to ${resultEmirate} · ${resultSchool === "either" ? "British or American curriculum" : schoolLabels[resultSchool]} · ${childText}${resultTiming !== "unsure" ? ` · starting ${timingLabels[resultTiming].toLowerCase()}` : ""}`,
               tag: "Al-Futtaim Education Foundation",
               href: school.href,
               cta: `View ${school.brand}`,
@@ -415,8 +423,10 @@ export default function Home() {
           item: {
             brand: "Toys\"R\"Us UAE",
             label: "Toys & school essentials · Al-Futtaim Retail",
-            title: "Toys and school essentials for the children",
-            description: "Toys\"R\"Us is part of Al-Futtaim Retail. Browse its UAE store for toys, baby items and school essentials to help the children settle in.",
+            title: resultChildAgesKey.includes("3-4") ? "Toys, toddler essentials and school supplies" : "Toys and school essentials for the children",
+            description: resultChildAgesKey.includes("3-4")
+              ? "Toys\"R\"Us is part of Al-Futtaim Retail. Browse its UAE store for toys, toddler and nursery essentials, and school supplies to help the children settle in."
+              : "Toys\"R\"Us is part of Al-Futtaim Retail. Browse its UAE store for toys, games and school essentials to help the children settle in.",
             reason: `Moving to ${resultEmirate} · family with children`,
             tag: "Al-Futtaim Retail",
             href: "https://toysrusmena.com/",
@@ -425,44 +435,66 @@ export default function Home() {
           },
         });
       }
+      const familyCar = resultHousehold === "family";
       if (resultCarPlan === "rent") {
+        const months = `${resultRentalMonths} month${resultRentalMonths === 1 ? "" : "s"}`;
         steps.push({
           section: "Get around",
           item: {
             brand: "Hertz UAE",
             label: "Car rental · Al-Futtaim Automotive",
-            title: "Rent a car while you settle in",
-            description: "Short-term or monthly rentals from Hertz UAE, part of Al-Futtaim Automotive, while you find your feet. Check current vehicles, rates and terms directly with Hertz.",
-            reason: `Moving to ${resultEmirate} · ${carPlanLabels.rent.toLowerCase()}`,
+            title: `Rent a ${familyCar ? "family SUV" : "car"} for ${months}`,
+            description: `${resultRentalMonths >= 6 ? "A longer-term" : "A short-term"} rental from Hertz UAE, part of Al-Futtaim Automotive, while you settle in.${resultRentalMonths === 12 ? " Annual contracts are often cheaper per month than renewing monthly." : ""} Check current vehicles, rates and terms directly with Hertz.`,
+            reason: `Moving to ${resultEmirate} · rent for ${months}`,
             tag: "Al-Futtaim Automotive",
             href: "https://www.hertz.ae/",
             cta: "Explore Hertz rentals",
             note: "Rental vehicles, rates, terms, and availability are confirmed by Hertz UAE.",
           },
         });
-      } else if (resultCarPlan === "buy") {
+      } else if (resultCarPlan === "new") {
+        for (const car of familyCar ? movingNewCars.family : movingNewCars.other) {
+          steps.push({
+            section: "Get around",
+            item: {
+              brand: car.brand,
+              label: `${car.body} · Al-Futtaim Motors`,
+              title: `A new ${car.brand}`,
+              description: `${car.body} from the Toyota UAE range, sold by Al-Futtaim Motors. Starting price AED ${car.price.toLocaleString("en-AE")}; grades and options change the final price.`,
+              reason: `Moving to ${resultEmirate} · buy a new car${familyCar ? " for the family" : ""}`,
+              tag: "Published UAE starting price",
+              href: car.href,
+              cta: `View ${car.brand}`,
+              price: `From AED ${car.price.toLocaleString("en-AE")}`,
+              note: "Prices, trims, and vehicle availability can change. Confirm current details with Toyota UAE.",
+            },
+          });
+        }
+      } else if (resultCarPlan === "used") {
         steps.push({
           section: "Get around",
           item: {
             brand: "Al-Futtaim Automall",
             label: "Used cars · Al-Futtaim Automotive",
-            title: "Buy an inspected used car",
+            title: `Buy an inspected used ${familyCar ? "family car" : "car"}`,
             description: "Automall is Al-Futtaim’s used-car retailer in the UAE, with stock you can search online. A practical first car while you settle in.",
-            reason: `Moving to ${resultEmirate} · ${carPlanLabels.buy.toLowerCase()}`,
+            reason: `Moving to ${resultEmirate} · buy a used car`,
             tag: "Al-Futtaim Automotive",
             href: "https://www.automall.ae/en/",
             cta: "Browse Automall",
             note: "Used-car stock, mileage, warranty, and prices change often. Confirm details with Automall.",
           },
         });
+      }
+      if (resultCarPlan === "new" || resultCarPlan === "used") {
         steps.push({
           section: "Get around",
           item: {
             brand: "Orient Motor Insurance",
             label: "Car insurance · UAE",
-            title: "Insure your new car",
+            title: `Insure your ${resultCarPlan === "new" ? "new" : "used"} car`,
             description: "Orient provides motor cover options for UAE drivers. Confirm eligibility, excess, add-ons and pricing with the insurer before buying.",
-            reason: `Moving to ${resultEmirate} · ${carPlanLabels.buy.toLowerCase()}`,
+            reason: `Moving to ${resultEmirate} · ${carPlanLabels[resultCarPlan].toLowerCase()}`,
             tag: "Orient motor insurance",
             href: "https://www.insuranceuae.com/car-insurance/",
             cta: "View car insurance",
@@ -674,7 +706,7 @@ export default function Home() {
       });
     }
     return matches;
-  }, [resultBedroomPreference, resultCarPlan, resultChildren, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
+  }, [resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
 
   const noMatchTitle = resultNeeds.includes("medical")
     ? "No medical insurance referral is available."
@@ -772,7 +804,7 @@ export default function Home() {
   const packageItems = recommendations.filter((item) => packageSelection.includes(item.brand));
   const packageBusinesses = [...new Set(packageItems.map(packageBusinessFor))];
   const resultsSummary = isMoving
-    ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]}${resultSchool !== "none" ? ` · School: ${resultSchool === "either" ? "British or American" : schoolLabels[resultSchool].replace(" curriculum", "")}, ${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"}` : ""} · ${carPlanLabels[resultCarPlan]} · ${resultEmirate}`
+    ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]}${resultSchool !== "none" ? ` · School: ${resultSchool === "either" ? "British or American" : schoolLabels[resultSchool].replace(" curriculum", "")}, ${resultChildren === 3 ? "3+" : resultChildren} ${resultChildren === 1 ? "child" : "children"} (${(resultChildAgesKey.split(",") as AgeGroup[]).map((age) => ageGroupLabels[age]).join(", ")})` : ""} · ${resultCarPlan === "rent" ? `Rent a car for ${resultRentalMonths} month${resultRentalMonths === 1 ? "" : "s"}` : carPlanLabels[resultCarPlan]}${resultTiming !== "unsure" ? ` · Moving ${timingLabels[resultTiming].toLowerCase()}` : ""} · ${resultEmirate}`
     : resultNeeds.includes("medical")
     ? `${resultMedicalCover === "not-sure" ? "Individual or family" : resultMedicalCover === "family" ? "Family" : "Individual"} medical cover · ${resultEmirate}`
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
@@ -908,15 +940,29 @@ export default function Home() {
       const household: Household = /\b(?:kids?|children|child|family|baby|babies|son|daughter)\b/.test(normalized)
         ? "family"
         : /\b(?:partner|wife|husband|spouse|couple|fianc[ée]e?|girlfriend|boyfriend)\b/.test(normalized) ? "couple" : "solo";
-      const carPlan: CarPlan = /\b(?:buy|purchase)\b.{0,20}\b(?:car|vehicle)\b/.test(normalized)
-        ? "buy"
-        : /\bno car\b|\bwithout a car\b|\bdon'?t need a car\b/.test(normalized) ? "none" : "rent";
+      const buysCar = /\b(?:buy|purchase|get)\b.{0,25}\b(?:car|vehicle|suv)\b/.test(normalized);
+      const carPlan: CarPlan = /\bno car\b|\bwithout a car\b|\bdon'?t need a car\b/.test(normalized)
+        ? "none"
+        : buysCar && /\b(?:used|second[\s-]*hand|pre-?owned)\b/.test(normalized) ? "used"
+        : buysCar ? "new" : "rent";
+      const rentalMatch = normalized.match(/\b(?:for|about)\s+(\d+|a|one|two|three|six|twelve)\s+(month|months|year)\b/);
+      const rentalWords: Record<string, number> = { a: 1, one: 1, two: 3, three: 3, six: 6, twelve: 12 };
+      const rentalRaw = rentalMatch ? (rentalMatch[2] === "year" ? 12 : Number(rentalMatch[1]) || rentalWords[rentalMatch[1]] || 3) : 3;
+      const rentalMonths = [...rentalMonthOptions].reverse().find((option) => option <= rentalRaw) ?? 1;
+      const ageNumbers = [...normalized.matchAll(/\b(\d{1,2})\s*(?:-|\s)?\s*(?:years?\s*old|yrs?\s*old|y\/?o)\b/g), ...[...normalized.matchAll(/\bage[ds]?\s+((?:\d{1,2}(?:\s*(?:,|and|&)\s*)?)+)/g)].flatMap((match) => [...match[1].matchAll(/\d{1,2}/g)])]
+        .map((match) => Number(match[1] ?? match[0]))
+        .filter((age) => age >= 2 && age <= 18);
+      const toAgeGroup = (age: number): AgeGroup => age <= 4 ? "3-4" : age <= 10 ? "5-10" : age <= 15 ? "11-15" : "16-18";
+      const timing: MoveTiming = /\bnext\s+(?:week|month)\b|\bin\s+(?:a|one|two|2|three|3)\s+weeks?\b|\bthis month\b/.test(normalized)
+        ? "soon"
+        : /\bin\s+(?:1|2|3|one|two|three|a couple of)\s+months?\b/.test(normalized) ? "1-3"
+        : /\bin\s+(?:4|5|6|four|five|six)\s+months?\b/.test(normalized) ? "3-6" : "unsure";
       const school: SchoolChoice = /\bbritish\b|\buk curriculum\b|\bgcse\b|\ba[- ]?levels?\b/.test(normalized)
         ? "british"
         : /\bamerican\b|\bus curriculum\b/.test(normalized) ? "american" : "either";
       const childMatch = normalized.match(/\b(\d|one|two|three|four|five)\s+(?:kids?|children|child|sons?|daughters?)\b/);
       const childWords: Record<string, number> = { one: 1, two: 2, three: 3, four: 3, five: 3 };
-      const children = childMatch ? Math.min(Number(childMatch[1]) || childWords[childMatch[1]] || 1, 3) : /\bkids\b|\bchildren\b/.test(normalized) ? 2 : 1;
+      const children = Math.min(Math.max(childMatch ? Number(childMatch[1]) || childWords[childMatch[1]] || 1 : /\bkids\b|\bchildren\b/.test(normalized) ? 2 : 1, ageNumbers.length), 3);
       setMovingDraft({
         emirate: search.emirate,
         intent: inferredPropertyIntent === "buy" ? "buy" : "rent",
@@ -925,6 +971,9 @@ export default function Home() {
         carPlan,
         school,
         children,
+        childAges: Array.from({ length: children }, (_, index) => ageNumbers[index] !== undefined ? toAgeGroup(ageNumbers[index]) : "5-10"),
+        rentalMonths,
+        timing,
       });
       setMovingDone([]);
       setMovingStage("questions");
@@ -951,6 +1000,9 @@ export default function Home() {
       carPlan: answers.carPlan,
       school: answers.school ?? "either",
       children: answers.children ?? 1,
+      childAges: childAgesOf(answers),
+      rentalMonths: answers.rentalMonths ?? 3,
+      timing: answers.timing ?? "unsure",
     };
     setMovingDraft(answers);
     setEmirate(answers.emirate);
@@ -1229,29 +1281,42 @@ export default function Home() {
             {movingDraft.emirate !== "Dubai" && <p className="question-hint">Homes verified in this prototype are in Dubai Festival City. The rest of your plan still applies.</p>}
           </fieldset>
           <fieldset className="question-group">
-            <legend><span>2</span> Renting or buying?</legend>
+            <legend><span>2</span> When are you moving?</legend>
+            <div className="choice-row">{(Object.keys(timingLabels) as MoveTiming[]).map((timing) => <button type="button" key={timing} className={`choice${(movingDraft.timing ?? "unsure") === timing ? " is-selected" : ""}`} aria-pressed={(movingDraft.timing ?? "unsure") === timing} onClick={() => setMovingDraft({ ...movingDraft, timing })}>{timingLabels[timing]}</button>)}</div>
+          </fieldset>
+          <fieldset className="question-group">
+            <legend><span>3</span> Renting or buying a home?</legend>
             <div className="choice-row">{(["rent", "buy"] as const).map((intent) => <button type="button" key={intent} className={`choice${movingDraft.intent === intent ? " is-selected" : ""}`} aria-pressed={movingDraft.intent === intent} onClick={() => setMovingDraft({ ...movingDraft, intent })}>{intent === "rent" ? "Rent" : "Buy"}</button>)}</div>
           </fieldset>
           <fieldset className="question-group">
-            <legend><span>3</span> How many bedrooms?</legend>
+            <legend><span>4</span> How many bedrooms?</legend>
             <div className="choice-row">{["Any", "1", "2", "3", "4"].map((bedrooms) => <button type="button" key={bedrooms} className={`choice${movingDraft.bedrooms === bedrooms ? " is-selected" : ""}`} aria-pressed={movingDraft.bedrooms === bedrooms} onClick={() => setMovingDraft({ ...movingDraft, bedrooms })}>{bedrooms === "Any" ? "Not sure" : bedrooms === "4" ? "4+" : bedrooms}</button>)}</div>
           </fieldset>
           <fieldset className="question-group">
-            <legend><span>4</span> Who’s moving?</legend>
+            <legend><span>5</span> Who’s moving?</legend>
             <div className="choice-row">{(Object.keys(householdLabels) as Household[]).map((household) => <button type="button" key={household} className={`choice${movingDraft.household === household ? " is-selected" : ""}`} aria-pressed={movingDraft.household === household} onClick={() => setMovingDraft({ ...movingDraft, household })}>{householdLabels[household]}</button>)}</div>
           </fieldset>
           {movingDraft.household === "family" && <fieldset className="question-group">
-            <legend><span>5</span> School for the children?</legend>
+            <legend><span>6</span> The children and school</legend>
+            <p className="question-sub is-first">How many children?</p>
+            <div className="choice-row">{[1, 2, 3].map((children) => <button type="button" key={children} className={`choice${(movingDraft.children ?? 1) === children ? " is-selected" : ""}`} aria-pressed={(movingDraft.children ?? 1) === children} onClick={() => setMovingDraft({ ...movingDraft, children, childAges: Array.from({ length: children }, (_, index) => childAgesOf(movingDraft)[index] ?? "5-10") })}>{children === 3 ? "3+" : children}</button>)}</div>
+            <p className="question-sub">How old are they?</p>
+            {childAgesOf(movingDraft).map((age, index) => <div className="child-age-row" key={index}>
+              <span>Child {index + 1}</span>
+              <div className="choice-row">{(Object.keys(ageGroupLabels) as AgeGroup[]).map((group) => <button type="button" key={group} className={`choice${age === group ? " is-selected" : ""}`} aria-pressed={age === group} aria-label={`Child ${index + 1}: ${ageGroupLabels[group]}`} onClick={() => { const childAges = childAgesOf(movingDraft); childAges[index] = group; setMovingDraft({ ...movingDraft, childAges }); }}>{ageGroupLabels[group]}</button>)}</div>
+            </div>)}
+            <p className="question-sub">Which school curriculum?</p>
             <div className="choice-row">{(Object.keys(schoolLabels) as SchoolChoice[]).map((school) => <button type="button" key={school} className={`choice${(movingDraft.school ?? "either") === school ? " is-selected" : ""}`} aria-pressed={(movingDraft.school ?? "either") === school} onClick={() => setMovingDraft({ ...movingDraft, school })}>{schoolLabels[school]}</button>)}</div>
-            {(movingDraft.school ?? "either") !== "none" && <>
-              <p className="question-sub">How many children need a place?</p>
-              <div className="choice-row">{[1, 2, 3].map((children) => <button type="button" key={children} className={`choice${(movingDraft.children ?? 1) === children ? " is-selected" : ""}`} aria-pressed={(movingDraft.children ?? 1) === children} onClick={() => setMovingDraft({ ...movingDraft, children })}>{children === 3 ? "3+" : children}</button>)}</div>
-            </>}
             <p className="question-hint">Al-Futtaim runs two schools in Dubai Festival City: Deira International School (British &amp; IB) and Universal American School (American &amp; IB).</p>
           </fieldset>}
           <fieldset className="question-group">
-            <legend><span>{movingDraft.household === "family" ? 6 : 5}</span> Will you need a car?</legend>
-            <div className="choice-row">{(Object.keys(carPlanLabels) as CarPlan[]).map((carPlan) => <button type="button" key={carPlan} className={`choice${movingDraft.carPlan === carPlan ? " is-selected" : ""}`} aria-pressed={movingDraft.carPlan === carPlan} onClick={() => setMovingDraft({ ...movingDraft, carPlan })}>{carPlanLabels[carPlan]}</button>)}</div>
+            <legend><span>{movingDraft.household === "family" ? 7 : 6}</span> Will you need a car?</legend>
+            <div className="choice-row">{(["rent", "new", "used", "none"] as CarPlan[]).map((carPlan) => <button type="button" key={carPlan} className={`choice${carPlanOf(movingDraft) === carPlan ? " is-selected" : ""}`} aria-pressed={carPlanOf(movingDraft) === carPlan} onClick={() => setMovingDraft({ ...movingDraft, carPlan })}>{carPlanLabels[carPlan]}</button>)}</div>
+            {carPlanOf(movingDraft) === "rent" && <>
+              <p className="question-sub">For how long?</p>
+              <div className="choice-row">{rentalMonthOptions.map((months) => <button type="button" key={months} className={`choice${(movingDraft.rentalMonths ?? 3) === months ? " is-selected" : ""}`} aria-pressed={(movingDraft.rentalMonths ?? 3) === months} onClick={() => setMovingDraft({ ...movingDraft, rentalMonths: months })}>{months === 12 ? "12 months" : `${months} month${months === 1 ? "" : "s"}`}</button>)}</div>
+            </>}
+            {carPlanOf(movingDraft) === "new" && <p className="question-hint">We’ll suggest {movingDraft.household === "family" ? "family SUVs" : "sedans"} from the Toyota UAE range with published starting prices. Lexus, Honda, Volvo and BYD are available via “Buy a car”.</p>}
           </fieldset>
           <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my plan <span aria-hidden="true">↗</span></button></div>
         </form> : recommendations.length > 0 ? <>
@@ -1354,7 +1419,7 @@ export default function Home() {
               <legend><span>2</span> About your move</legend>
               <p className="package-answers">{resultsSummary}</p>
               <div className="package-fields">
-                <label className="modal-input-label">Move-in month<select name="moveMonth" className="package-select" defaultValue={packageMonths[1]}>{packageMonths.map((month) => <option key={month}>{month}</option>)}</select></label>
+                <label className="modal-input-label">Move-in month<select name="moveMonth" className="package-select" defaultValue={packageMonths[{ soon: 0, "1-3": 2, "3-6": 4, unsure: 1 }[resultTiming]]}>{packageMonths.map((month) => <option key={month}>{month}</option>)}</select></label>
                 <label className="modal-input-label">Monthly budget for everything <em>(optional)</em><select name="budget" className="package-select" defaultValue="Prefer not to say"><option>Prefer not to say</option><option>Under AED 10,000</option><option>AED 10,000 – 20,000</option><option>AED 20,000 – 35,000</option><option>Over AED 35,000</option></select></label>
               </div>
             </fieldset>
