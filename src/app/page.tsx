@@ -2,9 +2,9 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CarPlan, ConsentRecord, Household, MovingAnswers, PackageRequest, SavedMovingPlan,
-  carPlanLabels, clearAllConciergeData, householdLabels, readConsents, readRequests, readSavedMovingPlan,
-  writeConsents, writeRequests, writeSavedMovingPlan,
+  CarPlan, ConsentRecord, Household, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord,
+  carPlanLabels, clearAllConciergeData, householdLabels, readConsents, readRequests, readSavedMovingPlan, readSearches,
+  writeConsents, writeRequests, writeSavedMovingPlan, writeSearches,
 } from "./concierge-store";
 import MyAlFuttaim from "./my-al-futtaim";
 
@@ -290,11 +290,15 @@ export default function Home() {
   const [requests, setRequests] = useState<PackageRequest[]>([]);
   const [consents, setConsents] = useState<ConsentRecord[]>([]);
   const [view, setView] = useState<"concierge" | "my">("concierge");
+  const [searches, setSearches] = useState<SearchRecord[]>([]);
+  const lastQueryRef = useRef("");
+  const recordedSearchRef = useRef(0);
 
   useEffect(() => {
     setSavedPlan(readSavedMovingPlan());
     setRequests(readRequests());
     setConsents(readConsents());
+    setSearches(readSearches());
     // "My Al-Futtaim" is reachable by link (#my-al-futtaim) and the browser back button.
     const syncView = () => setView(window.location.hash === "#my-al-futtaim" ? "my" : "concierge");
     syncView();
@@ -769,10 +773,35 @@ export default function Home() {
     ? `${resultPropertyIntent === "either" ? "Rent or buy" : resultPropertyIntent} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : resultBedroomPreference === "5+" ? "5+ bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${resultHomeType === "Not sure yet" ? "Any home type" : resultHomeType} · ${resultEmirate}`
     : `Based on what you shared: ${journeyLabels[resultJourney].toLowerCase()}.`;
 
+  // Save each finished search (not the moving plan, which lives under "My plans") to My Al-Futtaim.
+  useEffect(() => {
+    if (!showResults || searchCount === 0 || recordedSearchRef.current === searchCount) return;
+    recordedSearchRef.current = searchCount;
+    const query = lastQueryRef.current;
+    if (isMoving || !query) return;
+    const record: SearchRecord = {
+      id: `${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      query,
+      heading: resultsHeading,
+      summary: resultsSummary,
+      results: recommendations.slice(0, 12).map((item) => ({ brand: item.brand, title: item.title, label: item.label, href: item.href })),
+    };
+    setSearches((current) => {
+      const next = [record, ...current.filter((item) => item.query.toLowerCase() !== query.toLowerCase())];
+      writeSearches(next);
+      return next;
+    });
+  }, [showResults, searchCount, isMoving, recommendations, resultsHeading, resultsSummary]);
+
   function handleRequestSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const request = chatRequest.trim();
+    runRequest(chatRequest.trim());
+  }
+
+  function runRequest(request: string) {
     if (!request) return;
+    lastQueryRef.current = request;
 
     const normalized = request.toLowerCase();
     const mentionedMake = vehicleMakes.find((make) => new RegExp(`\\b${make.toLowerCase()}\\b`).test(normalized));
@@ -975,11 +1004,25 @@ export default function Home() {
     writeConsents(next);
   }
 
+  function searchAgain(query: string) {
+    setView("concierge");
+    window.history.pushState(null, "", "#top");
+    setChatRequest(query);
+    runRequest(query);
+  }
+
+  function removeSearch(id: string) {
+    const next = searches.filter((item) => item.id !== id);
+    setSearches(next);
+    writeSearches(next);
+  }
+
   function clearAllMyData() {
     clearAllConciergeData();
     setSavedPlan(null);
     setRequests([]);
     setConsents([]);
+    setSearches([]);
     setMovingDone([]);
     setShowResults(false);
   }
@@ -1090,6 +1133,9 @@ export default function Home() {
         onAdvanceRequest={advanceRequest}
         onDecideRequest={decideRequest}
         onToggleConsent={toggleConsent}
+        searches={searches}
+        onSearchAgain={searchAgain}
+        onRemoveSearch={removeSearch}
         onClearAll={clearAllMyData}
         onBack={goToConcierge}
       /> : <>

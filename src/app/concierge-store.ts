@@ -23,6 +23,18 @@ export type PackageRequest = {
 
 export type ConsentRecord = { business: string; granted: boolean; updatedAt: string };
 
+// Every concierge search (cars, gifts, homes, servicing…) is kept so My Al-Futtaim can show it again.
+export type SearchRecord = {
+  id: string;
+  createdAt: string;
+  query: string;
+  heading: string;
+  summary: string;
+  results: { brand: string; title: string; label: string; href?: string }[];
+};
+
+const maxSearches = 30;
+
 export const householdLabels: Record<Household, string> = { solo: "Just me", couple: "Two of us", family: "Family with children" };
 export const carPlanLabels: Record<CarPlan, string> = { rent: "Rent while I settle", buy: "Buy a car", none: "No car needed" };
 export const requestStatuses = ["Received", "Concierge assigned", "Offers being prepared", "Ready to review"];
@@ -31,6 +43,7 @@ const keys = {
   movingPlan: "af-concierge-moving-plan-v1",
   requests: "af-concierge-requests-v1",
   consents: "af-concierge-consents-v1",
+  searches: "af-concierge-searches-v1",
 };
 
 function readJson<T>(key: string): T | null {
@@ -76,6 +89,15 @@ export function readConsents(): ConsentRecord[] {
 
 export function writeConsents(consents: ConsentRecord[]) {
   writeJson(keys.consents, consents);
+}
+
+export function readSearches(): SearchRecord[] {
+  const parsed = readJson<SearchRecord[]>(keys.searches);
+  return Array.isArray(parsed) ? parsed.filter((item) => item?.id && item?.query) : [];
+}
+
+export function writeSearches(searches: SearchRecord[]) {
+  writeJson(keys.searches, searches.slice(0, maxSearches));
 }
 
 export function clearAllConciergeData() {

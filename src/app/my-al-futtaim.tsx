@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, carPlanLabels, householdLabels, requestStatuses } from "./concierge-store";
+import { ConsentRecord, MovingAnswers, PackageRequest, SavedMovingPlan, SearchRecord, carPlanLabels, householdLabels, requestStatuses } from "./concierge-store";
 
 type Props = {
   savedPlan: SavedMovingPlan | null;
@@ -13,6 +13,9 @@ type Props = {
   onAdvanceRequest: (ref: string) => void;
   onDecideRequest: (ref: string, accepted: string[]) => void;
   onToggleConsent: (business: string) => void;
+  searches: SearchRecord[];
+  onSearchAgain: (query: string) => void;
+  onRemoveSearch: (id: string) => void;
   onClearAll: () => void;
   onBack: () => void;
 };
@@ -150,19 +153,23 @@ function offerParts(request: PackageRequest): OfferPart[] {
   return [...parts.values()];
 }
 
-export default function MyAlFuttaim({ savedPlan, requests, consents, onContinuePlan, onStartPlan, onAdvanceRequest, onDecideRequest, onToggleConsent, onClearAll, onBack }: Props) {
+export default function MyAlFuttaim({ savedPlan, requests, consents, onContinuePlan, onStartPlan, onAdvanceRequest, onDecideRequest, onToggleConsent, searches, onSearchAgain, onRemoveSearch, onClearAll, onBack }: Props) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [reviewRef, setReviewRef] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [decisionSent, setDecisionSent] = useState(false);
+  const [viewOnly, setViewOnly] = useState(false);
   const reviewRequest = requests.find((item) => item.ref === reviewRef) ?? null;
   const reviewParts = reviewRequest ? offerParts(reviewRequest) : [];
   const acceptedParts = reviewParts.filter((part) => !skipped.includes(part.business));
   const acceptedTotals = estimateTotals(acceptedParts);
 
   function openReview(ref: string) {
+    const request = requests.find((item) => item.ref === ref);
     setReviewRef(ref);
-    setSkipped([]);
+    // A decided offer opens read-only with the saved choices; an undecided one opens for review.
+    setSkipped(request?.decision ? request.businesses.filter((business) => !request.decision?.accepted.includes(business)) : []);
+    setViewOnly(Boolean(request?.decision));
     setDecisionSent(false);
   }
 
@@ -178,18 +185,19 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
   }
   const activeConsents = consents.filter((item) => item.granted).length;
   const lastContact = requests[0]?.contactMethod;
-  const hasAnything = Boolean(savedPlan) || requests.length > 0 || consents.length > 0;
+  const hasAnything = Boolean(savedPlan) || requests.length > 0 || consents.length > 0 || searches.length > 0;
 
   return (
     <section className="my-af" aria-labelledby="my-af-title">
       <button type="button" className="text-button my-af-back" onClick={onBack}><span aria-hidden="true">←</span> Back to the concierge</button>
       <p className="eyebrow"><span>02</span> ONE AL-FUTTAIM · DEMO</p>
       <h1 id="my-af-title">My Al-Futtaim</h1>
-      <p className="intro-text">Your plans, requests and consents across every Al-Futtaim business, in one place. Saved only in this browser — no names, emails or phone numbers are kept.</p>
+      <p className="intro-text">Your plans, offers, searches and consents across every Al-Futtaim business, in one place. Saved only in this browser — the contact details you enter in requests are never kept.</p>
 
       <div className="my-af-stats" aria-label="Summary">
         <div><strong>{savedPlan ? 1 : 0}</strong><span>active plan</span></div>
         <div><strong>{requests.length}</strong><span>{requests.length === 1 ? "package request" : "package requests"}</span></div>
+        <div><strong>{searches.length}</strong><span>{searches.length === 1 ? "saved search" : "saved searches"}</span></div>
         <div><strong>{activeConsents}</strong><span>{activeConsents === 1 ? "business can contact you" : "businesses can contact you"}</span></div>
       </div>
 
@@ -231,6 +239,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
                   {request.decision.accepted.length > 0 && <p className="my-af-meta">Accepted: {request.decision.accepted.join(" · ")}</p>}
                   {request.businesses.length > request.decision.accepted.length && <p className="my-af-meta">Skipped: {request.businesses.filter((business) => !request.decision?.accepted.includes(business)).join(" · ")}</p>}
                   <p className="availability-note">In a live service, your concierge would now arrange each accepted part with the business. Bookings and payments stay with each business.</p>
+                  <button type="button" className="secondary-button" onClick={() => openReview(request.ref)}>View my offer <span aria-hidden="true">↗</span></button>
                 </div> : <>
                   <p className="my-af-meta">{request.businesses.join(" · ")}</p>
                   {request.status < requestStatuses.length - 1
@@ -238,6 +247,30 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
                     : <button type="button" className="primary-button my-af-review" onClick={() => openReview(request.ref)}>Review your combined offer <span aria-hidden="true">↗</span></button>}
                 </>}
               </article>)}
+          </section>
+
+          <section className="my-af-panel" aria-labelledby="my-searches">
+            <h2 id="my-searches">My searches</h2>
+            {searches.length === 0 ? <div className="my-af-empty"><p>Everything you ask the concierge — a car, a gift, servicing, a home — is saved here so you can come back to it.</p></div>
+              : <ul className="search-list">{searches.map((search) => <li key={search.id} className="search-item">
+                <details>
+                  <summary>
+                    <span className="search-query">“{search.query}”</span>
+                    <span className="my-af-meta">{search.heading} · {search.results.length} {search.results.length === 1 ? "result" : "results"} · {formatDate(search.createdAt)}</span>
+                  </summary>
+                  <p className="my-af-meta">{search.summary}</p>
+                  {search.results.length > 0
+                    ? <ul className="search-results">{search.results.map((result) => <li key={result.brand}>
+                      <span><strong>{result.brand}</strong>{result.brand.includes(result.title) ? "" : ` · ${result.title}`}</span>
+                      {result.href ? <a href={result.href} target="_blank" rel="noreferrer">Open ↗</a> : <em>Demo handoff</em>}
+                    </li>)}</ul>
+                    : <p className="availability-note">No verified match was found for this search.</p>}
+                  <div className="search-actions">
+                    <button type="button" className="secondary-button" onClick={() => onSearchAgain(search.query)}>Search again <span aria-hidden="true">↗</span></button>
+                    <button type="button" className="text-button" onClick={() => onRemoveSearch(search.id)}>Remove</button>
+                  </div>
+                </details>
+              </li>)}</ul>}
           </section>
         </div>
 
@@ -262,7 +295,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
 
           {hasAnything && <section className="my-af-panel my-af-privacy" aria-labelledby="my-privacy">
             <h2 id="my-privacy">My data</h2>
-            <p>Remove your plan, requests and consents from this browser.</p>
+            <p>Remove your plan, requests, searches and consents from this browser.</p>
             {confirmClear
               ? <div className="my-af-confirm"><span>This cannot be undone.</span><button type="button" className="primary-button" onClick={() => { setConfirmClear(false); onClearAll(); }}>Yes, clear everything</button><button type="button" className="text-button" onClick={() => setConfirmClear(false)}>Cancel</button></div>
               : <button type="button" className="secondary-button" onClick={() => setConfirmClear(true)}>Clear all my data</button>}
@@ -276,8 +309,10 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
           <button className="modal-close" type="button" aria-label="Close" onClick={closeReview}>×</button>
           {!decisionSent ? <>
             <p className="eyebrow">DEMO · ONE AL-FUTTAIM OFFER · REF {reviewRequest.ref}</p>
-            <h2 id="offer-title">Review your combined offer</h2>
-            <p className="modal-copy">Your concierge has gathered one offer from each business for your move to {reviewRequest.emirate}. Keep what suits you and skip the rest — you decide once, for everything.</p>
+            <h2 id="offer-title">{viewOnly ? "Your combined offer" : "Review your combined offer"}</h2>
+            <p className="modal-copy">{viewOnly
+              ? `Your offer for your move to ${reviewRequest.emirate}, as you decided on ${reviewRequest.decision ? formatDate(reviewRequest.decision.decidedAt) : ""}. Come back to it any time, or change your choices.`
+              : `Your concierge has gathered one offer from each business for your move to ${reviewRequest.emirate}. Keep what suits you and skip the rest — you decide once, for everything.`}</p>
 
             <div className="offer-parts">
               {reviewParts.map((part) => {
@@ -285,10 +320,10 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
                 return <article className={`offer-part${isSkipped ? " is-skipped" : ""}`} key={part.business}>
                   <div className="offer-part-top">
                     <h3>{part.business}</h3>
-                    <div className="choice-row" role="group" aria-label={`Include ${part.business}`}>
+                    {viewOnly ? <span className={`concept-tag${isSkipped ? "" : " is-accepted"}`}>{isSkipped ? "Skipped" : "Accepted"}</span> : <div className="choice-row" role="group" aria-label={`Include ${part.business}`}>
                       <button type="button" className={`choice${!isSkipped ? " is-selected" : ""}`} aria-pressed={!isSkipped} onClick={() => setSkipped((current) => current.filter((item) => item !== part.business))}>Accept</button>
                       <button type="button" className={`choice${isSkipped ? " is-selected" : ""}`} aria-pressed={isSkipped} onClick={() => setSkipped((current) => current.includes(part.business) ? current : [...current, part.business])}>Skip</button>
-                    </div>
+                    </div>}
                   </div>
                   {part.lines.map((line) => <div className="offer-line" key={line.title}>
                     <p className="offer-line-title">{line.title}</p>
@@ -313,10 +348,12 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
 
             <div className="offer-footer">
               <div>
-                <p><strong>Accepting {acceptedParts.length} of {reviewParts.length}</strong>{acceptedParts.length > 0 ? ` · ${acceptedParts.map((part) => part.business).join(", ")}` : " · choose at least one"}</p>
+                <p><strong>{viewOnly ? "You accepted" : "Accepting"} {acceptedParts.length} of {reviewParts.length}</strong>{acceptedParts.length > 0 ? ` · ${acceptedParts.map((part) => part.business).join(", ")}` : " · choose at least one"}</p>
                 {acceptedTotals.length > 0 && <p className="offer-total">Market estimate: {acceptedTotals.map((total) => <span key={total.period}>{formatEstimate(total)}</span>)}</p>}
               </div>
-              <button type="button" className="primary-button" disabled={acceptedParts.length === 0} onClick={confirmDecision}>Confirm with my concierge <span aria-hidden="true">↗</span></button>
+              {viewOnly
+                ? <button type="button" className="secondary-button" onClick={() => setViewOnly(false)}>Change my choices <span aria-hidden="true">↗</span></button>
+                : <button type="button" className="primary-button" disabled={acceptedParts.length === 0} onClick={confirmDecision}>{reviewRequest.decision ? "Update my decision" : "Confirm with my concierge"} <span aria-hidden="true">↗</span></button>}
             </div>
             <p className="prototype-disclaimer">Demo only. Market estimates are indicative public ranges, not Al-Futtaim prices — each business would quote its own part in a live service. Nothing is sent, booked or charged.</p>
           </> : <div className="success-state package-success">
