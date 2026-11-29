@@ -10,6 +10,34 @@ type VehicleMake = "Any make" | "Toyota" | "Lexus" | "Honda" | "Volvo" | "BYD";
 type MedicalCover = "individual" | "family" | "not-sure";
 type RetailCategory = "clothing" | "shoes";
 type GiftCategory = "all" | "watches" | "fashion" | "home" | "toys" | "electronics" | "unsupported";
+type Household = "solo" | "couple" | "family";
+type CarPlan = "rent" | "buy" | "none";
+type MovingAnswers = { emirate: string; intent: "rent" | "buy"; bedrooms: string; household: Household; carPlan: CarPlan };
+type SavedMovingPlan = { answers: MovingAnswers; done: string[] };
+const movingPlanStorageKey = "af-concierge-moving-plan-v1";
+const householdLabels: Record<Household, string> = { solo: "Just me", couple: "Two of us", family: "Family with children" };
+const carPlanLabels: Record<CarPlan, string> = { rent: "Rent while I settle", buy: "Buy a car", none: "No car needed" };
+
+function readSavedMovingPlan(): SavedMovingPlan | null {
+  try {
+    const raw = window.localStorage.getItem(movingPlanStorageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedMovingPlan;
+    return parsed?.answers?.emirate ? { answers: parsed.answers, done: Array.isArray(parsed.done) ? parsed.done : [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedMovingPlan(plan: SavedMovingPlan | null) {
+  try {
+    if (plan) window.localStorage.setItem(movingPlanStorageKey, JSON.stringify(plan));
+    else window.localStorage.removeItem(movingPlanStorageKey);
+  } catch {
+    // Storage can be unavailable (private mode, blocked site data); the plan still works for this visit.
+  }
+}
+
 type SearchCriteria = {
   journey: Journey;
   emirate: string;
@@ -23,6 +51,8 @@ type SearchCriteria = {
   medicalCover: MedicalCover;
   retailCategory: RetailCategory;
   giftCategory?: GiftCategory;
+  household?: Household;
+  carPlan?: CarPlan;
 };
 
 type Recommendation = {
@@ -257,6 +287,15 @@ export default function Home() {
   const [provider, setProvider] = useState<Provider | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const resultsRef = useRef<HTMLElement>(null);
+  const [movingStage, setMovingStage] = useState<"questions" | "plan">("plan");
+  const [movingDraft, setMovingDraft] = useState<MovingAnswers>({ emirate: "Dubai", intent: "rent", bedrooms: "Any", household: "solo", carPlan: "rent" });
+  const [movingDone, setMovingDone] = useState<string[]>([]);
+  const [savedPlan, setSavedPlan] = useState<SavedMovingPlan | null>(null);
+  const [planCopied, setPlanCopied] = useState(false);
+
+  useEffect(() => {
+    setSavedPlan(readSavedMovingPlan());
+  }, []);
 
   const resultJourney = submittedSearch?.journey ?? journey;
   const resultEmirate = submittedSearch?.emirate ?? emirate;
@@ -270,6 +309,8 @@ export default function Home() {
   const resultMedicalCover = submittedSearch?.medicalCover ?? medicalCover;
   const resultRetailCategory = submittedSearch?.retailCategory ?? retailCategory;
   const resultGiftCategory = submittedSearch?.giftCategory ?? "all";
+  const resultHousehold = submittedSearch?.household ?? "solo";
+  const resultCarPlan = submittedSearch?.carPlan ?? "rent";
   useEffect(() => {
     if (showResults && searchCount > 0) {
       resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -307,9 +348,11 @@ export default function Home() {
           brand: "IKEA",
           provider: "IKEA",
           label: "Home furnishing",
-          title: "Furnish your new home room by room",
-          description: "Beds, sofas, storage and kitchen basics for a home you are setting up from scratch. Product selection and availability need confirmation with IKEA.",
-          reason: `Moving to ${resultEmirate} · new home setup`,
+          title: resultHousehold === "family" ? "Furnish a family home, kids’ rooms included" : "Furnish your new home room by room",
+          description: resultHousehold === "family"
+            ? "Beds, storage, children’s rooms and kitchen basics for a family setting up from scratch. Product selection and availability need confirmation with IKEA."
+            : "Beds, sofas, storage and kitchen basics for a home you are setting up from scratch. Product selection and availability need confirmation with IKEA.",
+          reason: `Moving to ${resultEmirate} · ${householdLabels[resultHousehold].toLowerCase()}`,
           tag: "Concept recommendation",
           cta: "Preview IKEA handoff",
           note: `Availability and delivery to ${resultEmirate} need confirmation with IKEA.`,
@@ -329,28 +372,75 @@ export default function Home() {
           note: `Product selection and availability in ${resultEmirate} need confirmation with ACE.`,
         },
       });
-      steps.push({
-        section: "Get around",
-        item: {
-          brand: "Hertz UAE",
-          label: "Car rental · Al-Futtaim Automotive",
-          title: "Rent a car while you settle in",
-          description: "Short-term or monthly rentals from Hertz UAE, part of Al-Futtaim Automotive, while you find your feet. Check current vehicles, rates and terms directly with Hertz.",
-          reason: `Moving to ${resultEmirate} · getting around`,
-          tag: "Al-Futtaim Automotive",
-          href: "https://www.hertz.ae/",
-          cta: "Explore Hertz rentals",
-          note: "Rental vehicles, rates, terms, and availability are confirmed by Hertz UAE.",
-        },
-      });
+      if (resultHousehold === "family") {
+        steps.push({
+          section: "Settle the kids in",
+          item: {
+            brand: "Toys\"R\"Us UAE",
+            label: "Toys & school essentials · Al-Futtaim Retail",
+            title: "Toys and school essentials for the children",
+            description: "Toys\"R\"Us is part of Al-Futtaim Retail. Browse its UAE store for toys, baby items and school essentials to help the children settle in.",
+            reason: `Moving to ${resultEmirate} · family with children`,
+            tag: "Al-Futtaim Retail",
+            href: "https://toysrusmena.com/",
+            cta: "Visit Toys\"R\"Us UAE",
+            note: "Assortment and stock should be checked with the store.",
+          },
+        });
+      }
+      if (resultCarPlan === "rent") {
+        steps.push({
+          section: "Get around",
+          item: {
+            brand: "Hertz UAE",
+            label: "Car rental · Al-Futtaim Automotive",
+            title: "Rent a car while you settle in",
+            description: "Short-term or monthly rentals from Hertz UAE, part of Al-Futtaim Automotive, while you find your feet. Check current vehicles, rates and terms directly with Hertz.",
+            reason: `Moving to ${resultEmirate} · ${carPlanLabels.rent.toLowerCase()}`,
+            tag: "Al-Futtaim Automotive",
+            href: "https://www.hertz.ae/",
+            cta: "Explore Hertz rentals",
+            note: "Rental vehicles, rates, terms, and availability are confirmed by Hertz UAE.",
+          },
+        });
+      } else if (resultCarPlan === "buy") {
+        steps.push({
+          section: "Get around",
+          item: {
+            brand: "Al-Futtaim Automall",
+            label: "Used cars · Al-Futtaim Automotive",
+            title: "Buy an inspected used car",
+            description: "Automall is Al-Futtaim’s used-car retailer in the UAE, with stock you can search online. A practical first car while you settle in.",
+            reason: `Moving to ${resultEmirate} · ${carPlanLabels.buy.toLowerCase()}`,
+            tag: "Al-Futtaim Automotive",
+            href: "https://www.automall.ae/en/",
+            cta: "Browse Automall",
+            note: "Used-car stock, mileage, warranty, and prices change often. Confirm details with Automall.",
+          },
+        });
+        steps.push({
+          section: "Get around",
+          item: {
+            brand: "Orient Motor Insurance",
+            label: "Car insurance · UAE",
+            title: "Insure your new car",
+            description: "Orient provides motor cover options for UAE drivers. Confirm eligibility, excess, add-ons and pricing with the insurer before buying.",
+            reason: `Moving to ${resultEmirate} · ${carPlanLabels.buy.toLowerCase()}`,
+            tag: "Orient motor insurance",
+            href: "https://www.insuranceuae.com/car-insurance/",
+            cta: "View car insurance",
+            note: "Motor policies, excess, and optional extras vary by driver profile and vehicle.",
+          },
+        });
+      }
       steps.push({
         section: "Get covered",
         item: {
           brand: "Orient Insurance",
           label: "Medical insurance · UAE",
-          title: "Arrange medical cover for your move",
+          title: resultHousehold === "solo" ? "Arrange medical cover for your move" : resultHousehold === "family" ? "Arrange family medical cover" : "Arrange medical cover for both of you",
           description: "Health cover is often needed when you settle in the UAE. Orient offers individual and family medical plans. Contact the Orient Individual Medical Team at Orient.Individualmedical@alfuttaim.com or 800 674368.",
-          reason: `Moving to ${resultEmirate} · individual or family cover`,
+          reason: `Moving to ${resultEmirate} · ${resultHousehold === "family" ? "family cover" : resultHousehold === "couple" ? "cover for two" : "individual cover"}`,
           tag: "Orient medical insurance",
           href: "https://www.insuranceuae.com/medical-insurance/individual/individual/",
           cta: "View plans & contact Orient",
@@ -547,7 +637,7 @@ export default function Home() {
       });
     }
     return matches;
-  }, [resultBedroomPreference, resultEmirate, resultGiftCategory, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
+  }, [resultBedroomPreference, resultCarPlan, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
 
   const noMatchTitle = resultNeeds.includes("medical")
     ? "No medical insurance referral is available."
@@ -606,7 +696,7 @@ export default function Home() {
       ? "Select at least one need to see relevant options."
       : "We haven’t connected a verified option for these needs yet.";
   const resultsHeading = resultNeeds.includes("moving")
-    ? `Your move to ${resultEmirate}`
+    ? movingStage === "questions" ? "A few questions about your move" : `Your move to ${resultEmirate}`
     : resultNeeds.includes("medical")
     ? "Medical cover to explore"
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
@@ -638,9 +728,12 @@ export default function Home() {
       : resultJourney === "renovating"
         ? "Improvement project ideas"
         : "A few places to start.";
-  const movingHasHome = recommendations.some((item) => item.label.includes("· Find a home ·"));
-  const resultsSummary = resultNeeds.includes("moving")
-    ? `${movingHasHome ? "Home · " : ""}Furniture · Move-in essentials · Car hire · Medical cover · ${resultEmirate}`
+  const isMoving = resultNeeds.includes("moving");
+  const movingSections = isMoving ? [...new Set(recommendations.map((item) => item.label.split(" · ")[1]))] : [];
+  const movingHasHome = movingSections.includes("Find a home");
+  const movingDoneCount = movingSections.filter((section) => movingDone.includes(section)).length;
+  const resultsSummary = isMoving
+    ? `${resultPropertyIntent === "buy" ? "Buy" : "Rent"} · ${resultBedroomPreference === "Any" ? "Any bedrooms" : `${resultBedroomPreference} bedroom${resultBedroomPreference === "1" ? "" : "s"}`} · ${householdLabels[resultHousehold]} · ${carPlanLabels[resultCarPlan]} · ${resultEmirate}`
     : resultNeeds.includes("medical")
     ? `${resultMedicalCover === "not-sure" ? "Individual or family" : resultMedicalCover === "family" ? "Family" : "Individual"} medical cover · ${resultEmirate}`
     : resultNeeds.includes("car") && resultNeeds.includes("car-insurance")
@@ -746,9 +839,88 @@ export default function Home() {
     setPropertyIntent(inferredPropertyIntent);
     if (requestedBedrooms !== null) setBedroomPreference(requestedBedrooms >= 5 ? "5+" : String(requestedBedrooms));
     setSelectedNeeds(inferredNeeds);
+    if (inferredNeeds.includes("moving")) {
+      // Pre-fill the follow-up questions with whatever the request already told us.
+      const household: Household = /\b(?:kids?|children|child|family|baby|babies|son|daughter)\b/.test(normalized)
+        ? "family"
+        : /\b(?:partner|wife|husband|spouse|couple|fianc[ée]e?|girlfriend|boyfriend)\b/.test(normalized) ? "couple" : "solo";
+      const carPlan: CarPlan = /\b(?:buy|purchase)\b.{0,20}\b(?:car|vehicle)\b/.test(normalized)
+        ? "buy"
+        : /\bno car\b|\bwithout a car\b|\bdon'?t need a car\b/.test(normalized) ? "none" : "rent";
+      setMovingDraft({
+        emirate: search.emirate,
+        intent: inferredPropertyIntent === "buy" ? "buy" : "rent",
+        bedrooms: requestedBedrooms === null ? "Any" : String(Math.min(requestedBedrooms, 4)),
+        household,
+        carPlan,
+      });
+      setMovingDone([]);
+      setMovingStage("questions");
+    } else {
+      setMovingStage("plan");
+    }
     setSubmittedSearch(search);
     setShowResults(true);
     setSearchCount((count) => count + 1);
+  }
+
+  function showMovingPlan(answers: MovingAnswers, done: string[] = []) {
+    const search: SearchCriteria = {
+      journey: "moving",
+      emirate: answers.emirate,
+      homeType,
+      propertyIntent: answers.intent,
+      bedroomPreference: answers.bedrooms,
+      selectedNeeds: ["moving"],
+      vehicleMake,
+      medicalCover: answers.household === "family" ? "family" : "individual",
+      retailCategory,
+      household: answers.household,
+      carPlan: answers.carPlan,
+    };
+    setMovingDraft(answers);
+    setEmirate(answers.emirate);
+    setSelectedNeeds(["moving"]);
+    setSubmittedSearch(search);
+    setMovingDone(done);
+    setMovingStage("plan");
+    setShowResults(true);
+    setSearchCount((count) => count + 1);
+    const plan = { answers, done };
+    writeSavedMovingPlan(plan);
+    setSavedPlan(plan);
+  }
+
+  function toggleMovingStep(section: string) {
+    const done = movingDone.includes(section) ? movingDone.filter((item) => item !== section) : [...movingDone, section];
+    setMovingDone(done);
+    const plan = { answers: movingDraft, done };
+    writeSavedMovingPlan(plan);
+    setSavedPlan(plan);
+  }
+
+  function clearMovingPlan() {
+    writeSavedMovingPlan(null);
+    setSavedPlan(null);
+    setMovingDone([]);
+    setShowResults(false);
+    setChatRequest("");
+  }
+
+  async function copyMovingPlan() {
+    const lines = [`My move to ${resultEmirate} — Al-Futtaim Personal Concierge`, resultsSummary, ""];
+    for (const section of movingSections) {
+      const items = recommendations.filter((item) => item.label.split(" · ")[1] === section);
+      lines.push(`${movingDone.includes(section) ? "[x]" : "[ ]"} ${items[0]?.label.split(" · ").slice(0, 2).join(" · ")}`);
+      for (const item of items) lines.push(`    ${item.brand}${item.href ? ` — ${item.href}` : " (demo handoff)"}`);
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setPlanCopied(true);
+      window.setTimeout(() => setPlanCopied(false), 2000);
+    } catch {
+      setPlanCopied(false);
+    }
   }
 
   function handleRequestKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -849,14 +1021,51 @@ export default function Home() {
             </button>
           </form>
           <div className="intro-note"><span className="note-rule" />A few thoughtful questions. No account needed.</div>
+          {savedPlan && !(showResults && isMoving) && <div className="saved-plan-banner">
+            <div><strong>Your move to {savedPlan.answers.emirate} is in progress</strong><span>{savedPlan.done.length} {savedPlan.done.length === 1 ? "step" : "steps"} done · saved in this browser</span></div>
+            <button type="button" className="secondary-button" onClick={() => showMovingPlan(savedPlan.answers, savedPlan.done)}>Continue my plan <span aria-hidden="true">↗</span></button>
+          </div>}
         </div>
       </section>
 
       {showResults && <section ref={resultsRef} className="results" aria-live="polite" aria-labelledby="results-heading">
-        <div className="results-header"><div><p className="eyebrow">A FIRST LOOK · {resultEmirate.toUpperCase()}</p><h2 id="results-heading">{resultsHeading}</h2><p className="results-subtitle">{resultsSummary}</p></div><button type="button" className="text-button" onClick={editAnswers}>Edit answers <span aria-hidden="true">↗</span></button></div>
-        {recommendations.length > 0 ? <>
-        <p className="results-count" role="status">{resultNeeds.includes("moving") ? `${movingHasHome ? 5 : 4} steps · ${recommendations.length} Al-Futtaim options for your move` : <>{recommendations.length}{resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</>}</p>
-        <div className="recommendation-grid">{recommendations.map((item) => <article className="recommendation" key={item.brand}>
+        <div className="results-header"><div><p className="eyebrow">{isMoving && movingStage === "questions" ? "A FEW QUICK QUESTIONS" : `A FIRST LOOK · ${resultEmirate.toUpperCase()}`}</p><h2 id="results-heading">{resultsHeading}</h2><p className="results-subtitle">{isMoving && movingStage === "questions" ? "We’ve filled in what we could from your message. Change anything that isn’t right." : resultsSummary}</p></div>{isMoving && movingStage === "plan"
+          ? <button type="button" className="text-button" onClick={() => setMovingStage("questions")}>Change answers <span aria-hidden="true">↗</span></button>
+          : <button type="button" className="text-button" onClick={editAnswers}>Edit request <span aria-hidden="true">↗</span></button>}</div>
+        {isMoving && movingStage === "questions" ? <form className="moving-questions" onSubmit={(event) => { event.preventDefault(); showMovingPlan(movingDraft, movingDone); }}>
+          <fieldset className="question-group">
+            <legend><span>1</span> Where are you moving to?</legend>
+            <div className="choice-row">{supportedEmirates.map((name) => <button type="button" key={name} className={`choice${movingDraft.emirate === name ? " is-selected" : ""}`} aria-pressed={movingDraft.emirate === name} onClick={() => setMovingDraft({ ...movingDraft, emirate: name })}>{name}</button>)}</div>
+            {movingDraft.emirate !== "Dubai" && <p className="question-hint">Homes verified in this prototype are in Dubai Festival City. The rest of your plan still applies.</p>}
+          </fieldset>
+          <fieldset className="question-group">
+            <legend><span>2</span> Renting or buying?</legend>
+            <div className="choice-row">{(["rent", "buy"] as const).map((intent) => <button type="button" key={intent} className={`choice${movingDraft.intent === intent ? " is-selected" : ""}`} aria-pressed={movingDraft.intent === intent} onClick={() => setMovingDraft({ ...movingDraft, intent })}>{intent === "rent" ? "Rent" : "Buy"}</button>)}</div>
+          </fieldset>
+          <fieldset className="question-group">
+            <legend><span>3</span> How many bedrooms?</legend>
+            <div className="choice-row">{["Any", "1", "2", "3", "4"].map((bedrooms) => <button type="button" key={bedrooms} className={`choice${movingDraft.bedrooms === bedrooms ? " is-selected" : ""}`} aria-pressed={movingDraft.bedrooms === bedrooms} onClick={() => setMovingDraft({ ...movingDraft, bedrooms })}>{bedrooms === "Any" ? "Not sure" : bedrooms === "4" ? "4+" : bedrooms}</button>)}</div>
+          </fieldset>
+          <fieldset className="question-group">
+            <legend><span>4</span> Who’s moving?</legend>
+            <div className="choice-row">{(Object.keys(householdLabels) as Household[]).map((household) => <button type="button" key={household} className={`choice${movingDraft.household === household ? " is-selected" : ""}`} aria-pressed={movingDraft.household === household} onClick={() => setMovingDraft({ ...movingDraft, household })}>{householdLabels[household]}</button>)}</div>
+          </fieldset>
+          <fieldset className="question-group">
+            <legend><span>5</span> Will you need a car?</legend>
+            <div className="choice-row">{(Object.keys(carPlanLabels) as CarPlan[]).map((carPlan) => <button type="button" key={carPlan} className={`choice${movingDraft.carPlan === carPlan ? " is-selected" : ""}`} aria-pressed={movingDraft.carPlan === carPlan} onClick={() => setMovingDraft({ ...movingDraft, carPlan })}>{carPlanLabels[carPlan]}</button>)}</div>
+          </fieldset>
+          <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my plan <span aria-hidden="true">↗</span></button></div>
+        </form> : recommendations.length > 0 ? <>
+        <p className="results-count" role="status">{isMoving ? `${movingSections.length} steps · ${recommendations.length} Al-Futtaim options for your move` : <>{recommendations.length}{" "}{resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</>}</p>
+        {isMoving && <div className="plan-tracker">
+          <div className="plan-progress" role="progressbar" aria-label="Moving plan progress" aria-valuemin={0} aria-valuemax={movingSections.length} aria-valuenow={movingDoneCount}><span style={{ width: `${movingSections.length ? (movingDoneCount / movingSections.length) * 100 : 0}%` }} /></div>
+          <p className="plan-progress-text">{movingDoneCount === movingSections.length && movingSections.length > 0 ? "All steps done. Welcome home." : `${movingDoneCount} of ${movingSections.length} steps done`} · <span>saved in this browser</span></p>
+          <div className="plan-actions">
+            <button type="button" className="secondary-button" onClick={copyMovingPlan}>{planCopied ? "Copied ✓" : "Copy plan to share"}</button>
+            <button type="button" className="text-button" onClick={clearMovingPlan}>Clear plan</button>
+          </div>
+        </div>}
+        <div className="recommendation-grid">{recommendations.map((item) => { const section = isMoving ? item.label.split(" · ")[1] : ""; const isDone = isMoving && movingDone.includes(section); return <article className={`recommendation${isDone ? " is-done" : ""}`} key={item.brand}>
           <div className="recommendation-top"><span className="provider-wordmark">{item.brand}</span><span className="concept-tag">{item.tag}</span></div>
           <p className="recommendation-label">{item.label}</p><h3>{item.title}</h3><p className="recommendation-description">{item.description}</p>
           {item.price && <p className="vehicle-price">{item.price}<span> · listed starting price</span></p>}
@@ -885,7 +1094,8 @@ export default function Home() {
               ? <p className="availability-note">Unit-level availability and prices can change. Check the official property page for current details.</p>
               : <p className="availability-note">Availability and service details for {resultEmirate} need confirmation.</p>}
           {item.href ? <a className="secondary-button" href={item.href} target="_blank" rel="noreferrer">{item.cta} <span aria-hidden="true">↗</span></a> : <button type="button" className="secondary-button" onClick={() => item.provider && openHandoff(item.provider)}>{item.cta} <span aria-hidden="true">↗</span></button>}
-        </article>)}</div></> : resultNeeds.includes("planning") ? <div className="next-step-panel">
+          {isMoving && <button type="button" className={`step-toggle${isDone ? " is-done" : ""}`} aria-pressed={isDone} onClick={() => toggleMovingStep(section)}>{isDone ? `✓ ${section} — done` : `Mark “${section}” as done`}</button>}
+        </article>; })}</div></> : resultNeeds.includes("planning") ? <div className="next-step-panel">
           <div className="no-match"><span className="no-match-mark">↳</span><div><h3>Let’s narrow it down.</h3><p>Choose the area you’d like to explore first. We’ll use it to shape your options.</p></div></div>
           <div className="next-step-options">
             <button type="button" className="secondary-button" onClick={() => chooseNextNeed("property")}>Find a property <span aria-hidden="true">↗</span></button>
@@ -893,7 +1103,7 @@ export default function Home() {
             <button type="button" className="secondary-button" onClick={() => chooseNextNeed("improvement")}>Improve a home <span aria-hidden="true">↗</span></button>
           </div>
         </div> : <div className="no-match"><span className="no-match-mark">—</span><div><h3>{noMatchTitle}</h3><p>{noMatchDescription} Your selection hasn’t been sent anywhere.</p></div></div>}
-        {resultNeeds.includes("moving") && !movingHasHome && <p className="unmatched-note">{resultEmirate !== "Dubai" ? `The homes verified in this prototype are in Dubai Festival City, so no home in ${resultEmirate} is shown.` : "No verified home matches that bedroom and rent/buy combination, so the home step is left out."}</p>}
+        {isMoving && movingStage === "plan" && !movingHasHome && <p className="unmatched-note">{resultEmirate !== "Dubai" ? `The homes verified in this prototype are in Dubai Festival City, so no home in ${resultEmirate} is shown.` : "No verified home matches that bedroom and rent/buy combination, so the home step is left out."}</p>}
         {recommendations.length > 0 && resultNeeds.includes("planning") && <p className="unmatched-note">Broader planning is not connected to a verified option here yet, so we have left it unmatched.</p>}
         <p className="prototype-disclaimer">{resultNeeds.includes("moving") ? "One request, several Al-Futtaim businesses. Each step links to its provider or previews a demo handoff; nothing is booked, quoted, or sent. Confirm details with each provider." : resultNeeds.includes("gift") ? "Gift results link to brands in Al-Futtaim’s retail portfolio. Store links do not confirm particular products, gift cards, or live stock. Jewelry, beauty, perfume, and spa vouchers are not currently connected." : resultNeeds.includes("school-supplies") ? "Toys'R'Us is listed in Al-Futtaim Retail’s published brand portfolio. Check the UAE store for current school-supply products and availability." : resultNeeds.includes("retail") ? "Brand affiliations are based on Al-Futtaim’s published retail portfolio. Shopping links open the brands’ UAE online stores; products and stock are managed by each retailer." : resultNeeds.includes("medical") ? "Orient is the insurer and must confirm product terms, eligibility, benefits, network, and premiums. No medical information is collected or sent by this prototype." : resultNeeds.includes("car-insurance") ? "Motor cover terms, eligibility, and pricing vary by policy and driver profile. This prototype does not quote or bind insurance." : resultNeeds.includes("car-service") ? "Links go to official Al-Futtaim Automotive and brand aftersales pages. No appointment is booked and no vehicle details are sent by this prototype." : resultNeeds.includes("used-car") ? "Al-Futtaim Automall is the group’s used-car retailer. Live stock is not connected to this prototype; the link opens the official Automall site." : resultNeeds.includes("car") ? "Links go to official brand pages. Published starting prices may change; vehicle stock, trim availability, and test drives are not connected to this prototype." : "Prototype concepts only. These are not confirmed offers, live availability, or a promise of service. Validate each option with its provider before launch."}</p>
       </section>}
