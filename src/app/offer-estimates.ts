@@ -36,7 +36,9 @@ export function formatDate(iso: string) {
 // They are NOT Al-Futtaim prices or quotes: they only give the demo a realistic sense of scale.
 export type Period = "one-off" | "year" | "month";
 // months: for monthly costs that only run for part of the year (e.g. a 6-month car rental).
-export type Estimate = { low: number; high: number; period: Period; basis: string; months?: number };
+// firstYear: what the line really costs in the first year when that differs from the headline amount,
+// e.g. a financed car: down payment + 12 monthly payments + insurance, not the full price.
+export type Estimate = { low: number; high: number; period: Period; basis: string; months?: number; firstYear?: { low: number; high: number; note: string } };
 // key: identifies the line so it can be accepted or skipped on its own.
 // group: lines in the same group are alternatives (two homes, two schools); the total counts the first accepted one.
 export type OfferLine = { key?: string; title: string; covers: string[]; estimate?: Estimate; noEstimate?: string; group?: string; alternativeNote?: string };
@@ -125,6 +127,11 @@ export function firstYearTotal(parts: OfferPart[]) {
       if (counted.has(line.group)) continue;
       counted.add(line.group);
     }
+    if (line.estimate.firstYear) {
+      low += line.estimate.firstYear.low;
+      high += line.estimate.firstYear.high;
+      continue;
+    }
     const factor = line.estimate.period === "month" ? Math.min(line.estimate.months ?? 12, 12) : 1;
     low += line.estimate.low * factor;
     high += line.estimate.high * factor;
@@ -168,6 +175,21 @@ export function formatEstimate(estimate: Pick<Estimate, "low" | "high" | "period
   return `AED ${amount} ${periodLabels[estimate.period]}`;
 }
 
+// The first-year breakdown text for lines whose first year differs from their headline price (e.g. a financed car).
+export function firstYearNotes(parts: OfferPart[]) {
+  const counted = new Set<string>();
+  const notes: string[] = [];
+  for (const part of parts) for (const line of part.lines) {
+    if (!line.estimate) continue;
+    if (line.group) {
+      if (counted.has(line.group)) continue;
+      counted.add(line.group);
+    }
+    if (line.estimate.firstYear) notes.push(`${formatRange(line.estimate.firstYear)} for the car (${line.estimate.firstYear.note})`);
+  }
+  return notes;
+}
+
 export function estimateTotals(parts: OfferPart[]) {
   const totals: Partial<Record<Period, { low: number; high: number }>> = {};
   const countedGroups = new Set<string>();
@@ -177,6 +199,8 @@ export function estimateTotals(parts: OfferPart[]) {
       if (countedGroups.has(line.group)) continue;
       countedGroups.add(line.group);
     }
+    // Lines with their own first-year figure are explained separately (see firstYearNotes).
+    if (line.estimate.firstYear) continue;
     const total = totals[line.estimate.period] ?? { low: 0, high: 0 };
     total.low += line.estimate.low;
     total.high += line.estimate.high;
@@ -212,7 +236,17 @@ export function describeOfferLine(item: { brand: string; section: string }, answ
         ...(plan.payment === "finance" && finance ? [`Finance: AED ${formatAed(finance.down)} down (${plan.downPct}%), about AED ${formatAed(finance.low)}–${formatAed(finance.high)} a month over ${plan.termMonths} months`] : ["Cash price and current promotions"]),
         ...(insurance ? [`Insurance: about AED ${formatAed(insurance.low)}–${formatAed(insurance.high)} a year (1.5–3% of value)`] : []),
       ],
-      ...(model ? { estimate: { low: model.price, high: model.price, period: "one-off" as const, basis: "Indicative starting price; higher grades and options cost more" } } : {}),
+      ...(model ? {
+        estimate: {
+          low: model.price,
+          high: model.price,
+          period: "one-off" as const,
+          basis: "Indicative starting price; higher grades and options cost more",
+          firstYear: plan.payment === "finance" && finance && insurance
+            ? { low: finance.down + finance.low * 12 + insurance.low, high: finance.down + finance.high * 12 + insurance.high, note: `down payment + 12 monthly payments + insurance` }
+            : insurance ? { low: model.price + insurance.low, high: model.price + insurance.high, note: "cash price + first year of insurance" } : undefined,
+        },
+      } : {}),
     };
   }
   if (car && item.section === "Finance it") {

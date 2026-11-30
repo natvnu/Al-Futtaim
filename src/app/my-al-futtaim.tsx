@@ -4,7 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ConsentRecord, PackageRequest, SavedMovingPlan, SearchRecord, carPlanLabels, carPlanOf, householdLabels, requestStatuses, schoolLabels, timingLabels } from "./concierge-store";
 import { nextStepsFor } from "./next-steps";
-import { OfferLine, OfferPart, estimateTotals, homeCostKeys, firstYearTotal, formatDate, formatRange, formatEstimate, marketSources, offerParts } from "./offer-estimates";
+import { OfferLine, OfferPart, estimateTotals, homeCostKeys, firstYearNotes, firstYearTotal, formatDate, formatRange, formatEstimate, marketSources, offerParts } from "./offer-estimates";
 
 const lineKey = (line: OfferLine) => line.key ?? line.title;
 const rentingCostKeys = homeCostKeys;
@@ -52,6 +52,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
   const acceptedParts = acceptedOfferParts(reviewParts, skipped);
   const acceptedTotals = estimateTotals(acceptedParts);
   const firstYear = firstYearTotal(acceptedParts);
+  const acceptedNotes = firstYearNotes(acceptedParts);
   const optionCount = reviewParts.reduce((sum, part) => sum + part.lines.length, 0);
   const acceptedCount = acceptedParts.reduce((sum, part) => sum + part.lines.length, 0);
 
@@ -295,7 +296,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
               <div>
                 <p><strong>{viewOnly ? "You accepted" : "Accepting"} {acceptedCount} of {optionCount} options</strong>{acceptedParts.length > 0 ? ` · ${acceptedParts.map((part) => part.business).join(", ")}` : " · choose at least one"}</p>
                 {firstYear && <p className="offer-first-year">First-year estimate: <strong>{formatRange(firstYear)}</strong></p>}
-                {acceptedTotals.length > 0 && <p className="offer-total">Made up of: {acceptedTotals.map((total) => <span key={total.period}>{formatEstimate(total)}</span>)}</p>}
+                {(acceptedTotals.length > 0 || acceptedNotes.length > 0) && <p className="offer-total">Made up of: {acceptedNotes.map((note) => <span key={note}>{note}</span>)}{acceptedTotals.map((total) => <span key={total.period}>{formatEstimate(total)}</span>)}</p>}
               </div>
               {viewOnly
                 ? <button type="button" className="secondary-button" onClick={() => setViewOnly(false)}>Change my choices <span aria-hidden="true">↗</span></button>
@@ -310,7 +311,7 @@ export default function MyAlFuttaim({ savedPlan, requests, consents, onContinueP
             <div className="package-summary">
               <p className="package-step-name">You accepted</p>
               <ul>{acceptedParts.map((part) => <li key={part.business}><strong>{part.business}</strong> · {part.lines.map((line) => line.title).join(", ")}</li>)}</ul>
-              {firstYear && <><p className="package-step-name">First-year estimate for what you accepted</p><ul><li><strong>{formatRange(firstYear)}</strong> ({acceptedTotals.map((total) => formatEstimate(total)).join(" + ")})</li></ul></>}
+              {firstYear && <><p className="package-step-name">First-year estimate for what you accepted</p><ul><li><strong>{formatRange(firstYear)}</strong> ({[...acceptedNotes, ...acceptedTotals.map((total) => formatEstimate(total))].join(" + ")})</li></ul></>}
               {acceptedCount < optionCount && <><p className="package-step-name">You skipped</p><ul>{reviewParts.flatMap((part) => part.lines.filter((line) => !acceptedParts.some((item) => item.lines.some((accepted) => lineKey(accepted) === lineKey(line)))).map((line) => <li key={lineKey(line)}>{line.title}</li>))}</ul></>}
               <p className="package-step-name">What would happen next</p>
               <ol>

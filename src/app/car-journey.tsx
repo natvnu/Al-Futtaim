@@ -42,7 +42,11 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
   const selectedCars = cars.filter((car) => selected.includes(carKey(car)));
   const quoteCars = selectedCars.length > 0 ? selectedCars : cars.slice(0, 1);
   const minDown = answers.condition === "used" ? minDownPayment.used : minDownPayment.new;
-  const insurance = cars[0] ? insuranceEstimate(cars[0].price) : null;
+  // Insurance for the cars the customer is actually considering (the ticked ones, or the top match).
+  const insurance = quoteCars.length > 0
+    ? { low: Math.min(...quoteCars.map((car) => insuranceEstimate(car.price).low)), high: Math.max(...quoteCars.map((car) => insuranceEstimate(car.price).high)) }
+    : null;
+  const insuranceFor = quoteCars.map(carKey).join(" or ");
   const flexDrive = quoteCars.some((car) => car.make === "Toyota" || car.make === "Lexus");
   const quoteBusinesses = [
     ...new Set(quoteCars.map((car) => dealerFor(car.make))),
@@ -199,7 +203,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
         {answers.condition === "used" && <li><strong>Browse used cars · Al-Futtaim Automall</strong><span>Inspected used cars {answers.budget ? `up to ${aed(answers.budget)}` : "at every budget"}, searchable online by make, type and price. <a href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Automall ↗</a></span></li>}
         {answers.tradeIn && <li><strong>Value your current car · Al-Futtaim Automall</strong><span>Free online valuation, then an inspection at a showroom; the trade-in value is deducted from your next car. <a href="https://www.automall.ae/en/news/how-to-trade-in-your-car" target="_blank" rel="noreferrer">How trade-in works ↗</a></span></li>}
         {answers.payment === "finance" && <li><strong>Arrange finance · Al-Futtaim Finance</strong><span>Car finance regulated by the UAE Central Bank, at least {minDown}% down, up to 60 months.{flexDrive ? " Toyota and Lexus buyers can also ask about Flex Drive: lower payments in the first two years." : ""} <a href="https://www.alfuttaim.com/en/our-brands/al-futtaim-finance/" target="_blank" rel="noreferrer">Al-Futtaim Finance ↗</a></span></li>}
-        <li><strong>Insure it · Orient Insurance</strong><span>{insurance ? `Comprehensive cover is typically about ${aed(insurance.low)}–${insurance.high.toLocaleString("en-AE")} a year for a ${aed(cars[0].price)} car (1.5–3% of its value).` : "Comprehensive cover is typically 1.5–3% of the car’s value a year."} <a href="https://www.insuranceuae.com/car-insurance/" target="_blank" rel="noreferrer">Orient car insurance ↗</a></span></li>
+        <li><strong>Insure it · Orient Insurance</strong><span>{insurance ? `Comprehensive cover is typically about ${aed(insurance.low)}–${insurance.high.toLocaleString("en-AE")} a year for the ${insuranceFor} (1.5–3% of the car’s value).` : "Comprehensive cover is typically 1.5–3% of the car’s value a year."} <a href="https://www.insuranceuae.com/car-insurance/" target="_blank" rel="noreferrer">Orient car insurance ↗</a></span></li>
         <li><strong>Look after it · Al-Futtaim Auto Centers</strong><span>Servicing for every make across the UAE once you drive away.</span></li>
       </ol>
     </div>
