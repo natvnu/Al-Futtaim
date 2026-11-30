@@ -1,6 +1,7 @@
 // What happens after the customer confirms their combined offer: practical next steps and the documents
 // each one usually needs. Documents are typical UAE requirements (2025–26 guides) — each business confirms its own.
 import { dealerFor } from "./car-journey-data";
+import { formatDay } from "./car-offer";
 import { PackageRequest, alFuttaimSchools } from "./concierge-store";
 import { catalogCar, schoolTermNote } from "./offer-estimates";
 
@@ -36,7 +37,13 @@ export function nextStepsFor(request: PackageRequest, acceptedKeys: string[]): N
       add({ id: `school-${item.brand}`, business: item.brand, title: `Apply and book the assessment at ${item.brand}`, detail: schoolTermNote(request.answers?.timing) });
       add({ id: "school-docs", business: item.brand, title: "Gather school documents", detail: "Recent school reports, transfer certificate, passport and visa copies, Emirates ID once issued, and vaccination records." });
     } else if (car) {
-      add({ id: `test-drive-${item.brand}`, business: dealerFor(car.make), title: `Book a test drive: ${item.brand}` });
+      const booked = request.car?.bookings?.testDrive;
+      add(booked?.car === item.brand
+        ? { id: `test-drive-${item.brand}`, business: dealerFor(car.make), title: `Test drive the ${item.brand}: ${formatDay(booked.date)} at ${booked.time}`, detail: `${booked.place}. Bring your driving licence.` }
+        : { id: `test-drive-${item.brand}`, business: dealerFor(car.make), title: `Book a test drive: ${item.brand}` });
+      if (request.car?.bookings?.reservation?.car === item.brand) {
+        add({ id: `reserve-${item.brand}`, business: dealerFor(car.make), title: `Confirm the reservation of the ${item.brand}`, detail: "The dealer confirms the deposit amount and refund terms before you pay." });
+      }
       add({ id: "car-docs", business: dealerFor(car.make), title: "Prepare documents to buy and register the car", detail: "Emirates ID, UAE driving licence; for finance also a salary certificate and 3–6 months of bank statements." });
     } else {
       switch (item.brand) {
@@ -56,7 +63,13 @@ export function nextStepsFor(request: PackageRequest, acceptedKeys: string[]): N
     }
   }
   if (request.kind === "car" && request.car?.tradeInCar && accepted("Al-Futtaim Automall")) {
-    add({ id: "trade-in", business: "Al-Futtaim Automall", title: `Bring your ${request.car.tradeInCar} for inspection`, detail: "Registration card (Mulkiya) and any outstanding loan details." });
+    const inspection = request.car.bookings?.inspection;
+    add({
+      id: "trade-in",
+      business: "Al-Futtaim Automall",
+      title: inspection ? `Trade-in inspection: ${formatDay(inspection.date)} at ${inspection.time}` : `Bring your ${request.car.tradeInCar} for inspection`,
+      detail: `${inspection ? `${inspection.place}, with your ${request.car.tradeInCar}. ` : ""}Registration card (Mulkiya) and any outstanding loan details.`,
+    });
   }
   return steps;
 }

@@ -87,6 +87,9 @@ export type CarQuote = {
   models: { make: string; name: string; price: number }[];
   testDrive: boolean;
   tradeInCar?: string;
+  // Years of maintenance package added to the offer (0 = none) and any appointments booked.
+  maintenanceYears?: number;
+  bookings?: import("./car-offer").CarBookings;
 };
 
 export type BusinessOrder = { quantity: number; item: string; neededBy?: string };

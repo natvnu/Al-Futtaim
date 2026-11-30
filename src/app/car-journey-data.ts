@@ -75,6 +75,8 @@ export type CarAnswers = {
   // The car being traded in, valued with the Automall-style questions (see trade-in.ts).
   tradeInCar?: import("./trade-in").TradeInDetails;
   payment: Payment;
+  // Optional: salary and existing debts, to check the 50% debt-burden rule banks apply.
+  affordability?: import("./car-offer").Affordability;
   downPct: number;
   termMonths: number;
 };

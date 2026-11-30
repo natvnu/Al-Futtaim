@@ -2,6 +2,7 @@
 // Market figures are indicative public ranges (2025–26), never Al-Futtaim quotes.
 import { CarMake, carCatalog, dealerFor, financeSummary, insuranceEstimate } from "./car-journey-data";
 import { newPriceFor, valueTradeIn } from "./trade-in";
+import { driveAwayFees, formatDay, maintenanceCost, maintenancePlan } from "./car-offer";
 import { BusinessOrder, CarQuote, MoveTiming, MovingAnswers, PackageRequest, ageGroupLabels, businessUnitPrices, buyingCosts, childAgesOf, rentingCosts, schoolFeeFor, schoolTerms } from "./concierge-store";
 
 // A new car from the Al-Futtaim catalogue, by its full name (e.g. "Honda HR-V").
@@ -212,7 +213,7 @@ export function estimateTotals(parts: OfferPart[]) {
 
 // Which Al-Futtaim business prepares the offer for a plan item.
 export function businessForItem(item: { brand: string; section: string }) {
-  if (item.section === "Choose your car") return dealerFor(item.brand.split(" ")[0] as CarMake);
+  if (item.section === "Choose your car" || item.section === "Maintenance package") return dealerFor(item.brand.split(" ")[0] as CarMake);
   if (item.section === "Find a home") return "Dubai Festival City";
   const car = item.section === "Get around" ? catalogCar(item.brand) : undefined;
   if (car) return dealerFor(car.make);
@@ -233,7 +234,11 @@ export function describeOfferLine(item: { brand: string; section: string }, answ
       title: `${item.brand} — on-the-road price`,
       covers: [
         "Grade, colour, registration and delivery date",
-        ...(car.testDrive ? ["Test drive booked by the dealer"] : []),
+        `Registration & plates about AED ${formatAed(driveAwayFees.registration)} and a Salik tag AED ${formatAed(driveAwayFees.salikTag)}`,
+        ...(car.bookings?.testDrive?.car === item.brand
+          ? [`Test drive: ${formatDay(car.bookings.testDrive.date)} at ${car.bookings.testDrive.time}, ${car.bookings.testDrive.place}`]
+          : car.testDrive && !car.bookings ? ["Test drive booked by the dealer"] : []),
+        ...(car.bookings?.reservation?.car === item.brand ? ["Reserved in stock — the dealer confirms the deposit and refund terms"] : []),
         ...(plan.payment === "finance" && finance ? [`Finance: AED ${formatAed(finance.down)} down (${plan.downPct}%), about AED ${formatAed(finance.low)}–${formatAed(finance.high)} a month over ${plan.termMonths} months`] : ["Cash price and current promotions"]),
         ...(insurance ? [`Insurance: about AED ${formatAed(insurance.low)}–${formatAed(insurance.high)} a year (1.5–3% of value)`] : []),
       ],
@@ -248,6 +253,17 @@ export function describeOfferLine(item: { brand: string; section: string }, answ
             : insurance ? { low: model.price + insurance.low, high: model.price + insurance.high, note: "cash price + first year of insurance" } : undefined,
         },
       } : {}),
+    };
+  }
+  if (car && item.section === "Maintenance package") {
+    const make = item.brand.split(" ")[0] as CarMake;
+    const years = car.maintenanceYears ?? 0;
+    const cost = maintenanceCost(make, years);
+    const plan = maintenancePlan(make);
+    return {
+      title: `${years}-year ${plan.name}`,
+      covers: ["Scheduled servicing at the brand’s Al-Futtaim service centre", "Paid with the car, so no service bills for the period"],
+      estimate: { low: cost.low, high: cost.high, period: "one-off" as const, basis: plan.basis },
     };
   }
   if (car && item.section === "Finance it") {
@@ -359,7 +375,8 @@ export function offerParts(request: PackageRequest): OfferPart[] {
     const line = describeOfferLine(item, request.answers, request.order, request.car);
     line.key = item.brand;
     // Alternatives: two homes, two schools, two new cars, or several stores quoting the same business order.
-    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.section === "Choose your car" || catalogCar(item.brand) || item.brand.startsWith("Toyota ") ? "car" : null;
+    const group = item.section === "Find a home" ? "home" : item.section === "Find a school" ? "school" : item.section === "Business order" ? "store" : item.section === "Maintenance package" ? null
+      : item.section === "Choose your car" || catalogCar(item.brand) || item.brand.startsWith("Toyota ") ? "car" : null;
     // Grouped even without a price, so e.g. a store with no public price is still treated as an alternative.
     if (group) {
       line.group = group;

@@ -142,6 +142,25 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 .trade-in-estimate .secondary-button{margin-top:12px}
 .car-offer .eyebrow{margin:0 0 6px}
 .car-offer-good{color:var(--green);font-weight:600}
+.car-offer-intro{margin:0 0 12px;color:var(--muted);font-size:11px;line-height:1.6}
+.car-offer-sub{display:block;margin-top:2px;color:var(--muted);font-size:10px}
+.maintenance-picker{margin:16px 0 8px}
+.affordability-form{margin-top:14px;padding-top:12px;border-top:1px dashed #e3e7e2}
+.question-sub em{color:var(--muted);font-style:normal;font-weight:400}
+.bank-check{margin:6px 0 0;font-size:10px;font-weight:600}
+.bank-check.is-ok{color:var(--green)}
+.bank-check.is-over{color:#a0503a}
+.car-bookings{margin-top:18px;padding:18px 20px;border:1px solid var(--line);background:#fff}
+.car-bookings h3{margin:0 0 6px;font-family:var(--serif);font-size:20px;font-weight:500}
+.car-bookings .eyebrow{margin:0 0 6px}
+.booking-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.booking-card{padding:14px;border:1px solid var(--line);background:var(--paper)}
+.booking-card.is-on{border-color:var(--green);background:#fff}
+.booking-toggle{display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer}
+.booking-toggle em{color:var(--muted);font-style:normal;font-size:10px}
+.booking-note{margin:8px 0 0;color:var(--muted);font-size:10px;line-height:1.5}
+.booking-card select{display:block;width:100%;height:40px;margin-top:6px;padding:0 9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:12px}
+.booking-card .choice{min-height:32px;padding:0 10px}
 @media(max-width:700px){.trade-in-fields{grid-template-columns:1fr 1fr}}
 @media(max-width:420px){.trade-in-fields{grid-template-columns:1fr}}
 .question-hint strong{color:var(--ink)}

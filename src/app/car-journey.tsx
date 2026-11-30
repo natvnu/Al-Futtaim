@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CarAnswers, CarBody, CarCondition, CarFuel, CarMake, CarModel, Payment,
@@ -12,6 +12,10 @@ import {
   TradeInDetails, accidentLabels, conditionLabels as tradeInConditionLabels, defaultTradeIn, describeTradeIn, newPriceFor,
   offerWithTradeIn, serviceLabels, tradeInBrands, tradeInSources, valuationYear, valueTradeIn,
 } from "./trade-in";
+import {
+  Affordability, Appointment, CarBookings, MaintenanceYears, affordabilityCheck, automallBranches, carOfferSources, driveAwayFees,
+  formatDay, isoDay, maintenanceCost, maintenancePlan, maintenanceYearOptions, maxCarPayment, showroomsFor, timeSlots,
+} from "./car-offer";
 
 type Props = {
   initial: CarAnswers;
@@ -49,7 +53,13 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
   const [selected, setSelected] = useState<string[]>([]);
   const [quoteStage, setQuoteStage] = useState<"closed" | "form" | "done">("closed");
   const [quoteConsents, setQuoteConsents] = useState<string[]>([]);
-  const [testDrive, setTestDrive] = useState(true);
+  const [maintenanceYears, setMaintenanceYears] = useState<MaintenanceYears>(0);
+  const [testDriveOn, setTestDriveOn] = useState(true);
+  const [testDrive, setTestDrive] = useState<Appointment & { car: string }>({ car: "", place: "", date: isoDay(1), time: "18:00" });
+  const [inspectionOn, setInspectionOn] = useState(true);
+  const [inspection, setInspection] = useState<Appointment>({ place: automallBranches[0], date: isoDay(1), time: "18:00" });
+  const [reserveOn, setReserveOn] = useState(false);
+  const [reserveCar, setReserveCar] = useState("");
   const [contact, setContact] = useState<"Email" | "Phone" | "WhatsApp">("Email");
   const [reference, setReference] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -67,6 +77,17 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
     : null;
   const insuranceFor = quoteCars.map(carKey).join(" or ");
   const flexDrive = quoteCars.some((car) => car.make === "Toyota" || car.make === "Lexus");
+  // Bookings follow the cars in the quotation: default to the first one and its first showroom.
+  const testDriveCar = quoteCars.find((car) => carKey(car) === testDrive.car) ?? quoteCars[0];
+  const testDriveShowrooms = testDriveCar ? showroomsFor(testDriveCar.make) : [];
+  const testDrivePlace = testDriveShowrooms.includes(testDrive.place) ? testDrive.place : testDriveShowrooms[0] ?? "";
+  const reservedCar = quoteCars.find((car) => carKey(car) === reserveCar) ?? quoteCars[0];
+  const bookings: CarBookings = {
+    ...(testDriveOn && testDriveCar ? { testDrive: { car: carKey(testDriveCar), place: testDrivePlace, date: testDrive.date, time: testDrive.time } } : {}),
+    ...(answers.tradeIn && inspectionOn ? { inspection } : {}),
+    ...(reserveOn && reservedCar ? { reservation: { car: carKey(reservedCar) } } : {}),
+  };
+  const maintenanceMakes = [...new Set(quoteCars.map((car) => car.make))];
   const quoteBusinesses = [
     ...new Set(quoteCars.map((car) => dealerFor(car.make))),
     ...(answers.payment === "finance" ? ["Al-Futtaim Finance"] : []),
@@ -118,12 +139,15 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
         ...quoteCars.map((car) => ({ brand: carKey(car), section: "Choose your car" })),
         ...(answers.payment === "finance" ? [{ brand: "Al-Futtaim Finance", section: "Finance it" }] : []),
         ...(answers.tradeIn || answers.condition === "used" ? [{ brand: "Al-Futtaim Automall", section: answers.condition === "used" ? "Used car" : "Trade in" }] : []),
+        ...(maintenanceYears > 0 ? maintenanceMakes.map((make) => ({ brand: maintenancePlan(make).name, section: "Maintenance package" })) : []),
       ],
       car: {
         answers,
         models: quoteCars.map((car) => ({ make: car.make, name: car.name, price: car.price })),
-        testDrive,
+        testDrive: Boolean(bookings.testDrive),
         ...(tradeInCar ? { tradeInCar } : {}),
+        maintenanceYears,
+        bookings,
       },
     });
     setReference(ref);
@@ -182,6 +206,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
           <p className="question-sub">Repayment period</p>
           <div className="choice-row">{termOptions.map((months) => <button type="button" key={months} className={`choice${draft.termMonths === months ? " is-selected" : ""}`} aria-pressed={draft.termMonths === months} onClick={() => update("termMonths", months)}>{months} months</button>)}</div>
           <p className="question-hint">UAE rules: at least 20% down on a new car (banks usually ask ~30% on used) and up to 60 months.</p>
+          <AffordabilityForm value={draft.affordability} onChange={(affordability) => setDraft({ ...draft, affordability })} />
         </>}
       </fieldset>
       <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my options <span aria-hidden="true">↗</span></button></div>
@@ -219,6 +244,10 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
           {answers.payment === "finance"
             ? <p className="car-finance"><strong>≈ {aed(finance.low)}–{finance.high.toLocaleString("en-AE")} / month</strong><span>{aed(finance.down)} down ({answers.downPct}%) · {answers.termMonths} months · indicative flat rate 1.99–3.25%</span></p>
             : <p className="car-finance"><strong>Cash price from {aed(car.price)}</strong><span>Ask the dealer about cash offers and current promotions</span></p>}
+          {answers.payment === "finance" && answers.affordability?.salary ? (() => {
+            const check = affordabilityCheck(finance.high, answers.affordability);
+            return <p className={`bank-check${check.ok ? " is-ok" : " is-over"}`}>{check.ok ? `✓ Within the 50% salary rule (${check.share}% of salary with your other debts)` : `Above what banks allow by about ${aed(check.gap)} a month — try a larger down payment or longer period`}</p>;
+          })() : null}
           {overBudget && <p className="availability-note">Above your budget{answers.budgetMode === "monthly" ? ` of ${aed(answers.monthlyBudget ?? 0)} a month` : ` of ${aed(ceiling)}`}.</p>}
           <div className="car-actions">
             <a className="secondary-button" href={car.href} target="_blank" rel="noreferrer">View {car.make} <span aria-hidden="true">↗</span></a>
@@ -257,46 +286,94 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
       </section>;
     })()}
 
-    {tradeInValue && answers.tradeInCar && quoteCars.length > 0 && (() => {
-      const tradeInCar = answers.tradeInCar;
+    {quoteCars.length > 0 && (() => {
+      const tradeInCar = tradeInValue ? answers.tradeInCar : undefined;
       const span = (a: number, b: number) => { const [low, high] = a <= b ? [a, b] : [b, a]; return low === high ? aed(low) : `${aed(low)}–${high.toLocaleString("en-AE")}`; };
-      const rows = quoteCars.map((car) => ({
-        car,
-        best: offerWithTradeIn(car.price, tradeInValue.equity.high, answers.payment, answers.downPct, answers.termMonths),
-        worst: offerWithTradeIn(car.price, tradeInValue.equity.low, answers.payment, answers.downPct, answers.termMonths),
-        without: financeSummary(car.price, answers.downPct, answers.termMonths),
-      }));
+      const fees = driveAwayFees.registration + driveAwayFees.salikTag;
+      const rows = quoteCars.map((car) => {
+        const best = offerWithTradeIn(car.price, tradeInValue?.equity.high ?? 0, answers.payment, answers.downPct, answers.termMonths);
+        const worst = offerWithTradeIn(car.price, tradeInValue?.equity.low ?? 0, answers.payment, answers.downPct, answers.termMonths);
+        const cover = insuranceEstimate(car.price);
+        const upkeep = maintenanceCost(car.make, maintenanceYears);
+        // Paid on the day: cash price (or the part of the down payment the trade-in doesn't cover) + fees + insurance + package.
+        const upfront = answers.payment === "cash"
+          ? { low: best.toPay + fees + cover.low + upkeep.low, high: worst.toPay + fees + cover.high + upkeep.high }
+          : { low: best.cashToday + fees + cover.low + upkeep.low, high: worst.cashToday + fees + cover.high + upkeep.high };
+        const bank = answers.payment === "finance" && answers.affordability?.salary ? affordabilityCheck(worst.monthly.high, answers.affordability) : null;
+        return { car, best, worst, cover, upkeep, upfront, bank, without: financeSummary(car.price, answers.downPct, answers.termMonths) };
+      });
+      const cell = (car: CarModel, content: ReactNode) => <td key={carKey(car)}>{content}</td>;
       return <section className="car-offer car-compare-table" aria-labelledby="car-offer-title">
         <p className="eyebrow">ONE AL-FUTTAIM · YOUR OFFER</p>
-        <h3 id="car-offer-title">Your offer with your {tradeInCar.make}{tradeInCar.model === "Other" ? "" : ` ${tradeInCar.model}`} traded in</h3>
-        <div className="trade-in-estimate">
+        <h3 id="car-offer-title">{tradeInCar ? `Your offer with your ${tradeInCar.make}${tradeInCar.model === "Other" ? "" : ` ${tradeInCar.model}`} traded in` : "Your Al-Futtaim offer"}</h3>
+        <p className="car-offer-intro">Everything to drive away in one place: the car{tradeInCar ? ", your trade-in" : ""}{answers.payment === "finance" ? ", finance" : ""}, registration, insurance and an optional maintenance package.</p>
+        {tradeInCar && tradeInValue && <div className="trade-in-estimate">
           <p className="eyebrow">AUTOMALL TRADE-IN · INDICATIVE</p>
           <p className="trade-in-figure">{span(tradeInValue.offer.low, tradeInValue.offer.high)}</p>
           <p>For your {describeTradeIn(tradeInCar)} · {tradeInCar.specs} specs · {tradeInConditionLabels[tradeInCar.condition].toLowerCase()} condition · {accidentLabels[tradeInCar.accident].toLowerCase()} · {serviceLabels[tradeInCar.service].toLowerCase()}. A {tradeInValue.age}-year-old {tradeInCar.make} typically keeps about {tradeInValue.keptPct}% of its new price before mileage and condition.{tradeInCar.loan > 0 ? ` Your ${aed(tradeInCar.loan)} loan is settled from it.` : ""}</p>
           <a className="secondary-button" href="https://www.automall.ae/en/valuation-sell/" target="_blank" rel="noreferrer">Get your firm valuation from Automall <span aria-hidden="true">↗</span></a>
+        </div>}
+        <div className="maintenance-picker">
+          <p className="question-sub">Add a maintenance package</p>
+          <div className="choice-row">{maintenanceYearOptions.map((years) => <button type="button" key={years} className={`choice${maintenanceYears === years ? " is-selected" : ""}`} aria-pressed={maintenanceYears === years} onClick={() => setMaintenanceYears(years)}>{years === 0 ? "No package" : `${years} ${years === 1 ? "year" : "years"}`}</button>)}</div>
+          <p className="question-hint">{maintenanceMakes.map((make) => maintenancePlan(make).basis).join(" · ")}. Scheduled servicing at the brand’s Al-Futtaim service centre, paid with the car.</p>
         </div>
         <div className="car-compare-scroll">
           <table>
             <thead><tr><th scope="col"><span className="visually-hidden">Detail</span></th>{rows.map(({ car }) => <th scope="col" key={carKey(car)}>{carKey(car)}</th>)}</tr></thead>
             <tbody>
-              <tr><th scope="row">New car price</th>{rows.map(({ car }) => <td key={carKey(car)}>{aed(car.price)}</td>)}</tr>
-              <tr><th scope="row">Your trade-in</th>{rows.map(({ car }) => <td key={carKey(car)}>− {span(tradeInValue.offer.low, tradeInValue.offer.high)}</td>)}</tr>
-              {tradeInCar.loan > 0 && <tr><th scope="row">Loan on your car to settle</th>{rows.map(({ car }) => <td key={carKey(car)}>+ {aed(tradeInCar.loan)}</td>)}</tr>}
+              <tr><th scope="row">New car price</th>{rows.map(({ car }) => cell(car, aed(car.price)))}</tr>
+              {tradeInValue && <tr><th scope="row">Your trade-in</th>{rows.map(({ car }) => cell(car, `− ${span(tradeInValue.offer.low, tradeInValue.offer.high)}`))}</tr>}
+              {tradeInCar && tradeInCar.loan > 0 && <tr><th scope="row">Loan on your car to settle</th>{rows.map(({ car }) => cell(car, `+ ${aed(tradeInCar.loan)}`))}</tr>}
+              <tr><th scope="row">Registration &amp; plates · RTA</th>{rows.map(({ car }) => cell(car, `+ ${aed(driveAwayFees.registration)}`))}</tr>
+              <tr><th scope="row">Salik tag</th>{rows.map(({ car }) => cell(car, `+ ${aed(driveAwayFees.salikTag)}`))}</tr>
+              <tr><th scope="row">Insurance, first year · Orient</th>{rows.map(({ car, cover }) => cell(car, `+ ${span(cover.low, cover.high)}`))}</tr>
+              {maintenanceYears > 0 && <tr><th scope="row">{maintenanceYears}-year maintenance</th>{rows.map(({ car, upkeep }) => cell(car, <>+ {span(upkeep.low, upkeep.high)}<span className="car-offer-sub">{maintenancePlan(car.make).name}</span></>))}</tr>}
               {answers.payment === "cash"
-                ? <tr className="car-compare-total"><th scope="row">You pay</th>{rows.map(({ car, best, worst }) => <td key={carKey(car)}>{span(best.toPay, worst.toPay)}</td>)}</tr>
+                ? <tr className="car-compare-total"><th scope="row">Drive-away total</th>{rows.map(({ car, upfront }) => cell(car, span(upfront.low, upfront.high)))}</tr>
                 : <>
-                  <tr><th scope="row">Down payment ({answers.downPct}%)</th>{rows.map(({ car, best }) => <td key={carKey(car)}>{aed(best.down)}</td>)}</tr>
-                  <tr><th scope="row">Cash to add today</th>{rows.map(({ car, best, worst }) => <td key={carKey(car)}>{span(best.cashToday, worst.cashToday)}{best.cashToday === 0 && worst.cashToday === 0 ? <span className="car-offer-good"> · trade-in covers the down payment</span> : null}</td>)}</tr>
-                  <tr><th scope="row">Amount financed</th>{rows.map(({ car, best, worst }) => <td key={carKey(car)}>{span(best.loan, worst.loan)}</td>)}</tr>
-                  <tr className="car-compare-total"><th scope="row">Monthly ({answers.termMonths} months)</th>{rows.map(({ car, best, worst }) => <td key={carKey(car)}>{span(best.monthly.low, worst.monthly.high)}</td>)}</tr>
-                  <tr><th scope="row">Without a trade-in</th>{rows.map(({ car, without }) => <td key={carKey(car)}>{aed(without.down)} cash today · {span(without.low, without.high)} a month</td>)}</tr>
+                  <tr><th scope="row">Down payment ({answers.downPct}%)</th>{rows.map(({ car, best, worst }) => cell(car, <>{aed(best.down)}{tradeInValue && worst.cashToday === 0 ?<span className="car-offer-good"> · covered by your trade-in</span> : null}</>))}</tr>
+                  <tr className="car-compare-total"><th scope="row">Cash needed on the day</th>{rows.map(({ car, upfront }) => cell(car, span(upfront.low, upfront.high)))}</tr>
+                  <tr><th scope="row">Amount financed</th>{rows.map(({ car, best, worst }) => cell(car, span(best.loan, worst.loan)))}</tr>
+                  <tr className="car-compare-total"><th scope="row">Monthly ({answers.termMonths} months)</th>{rows.map(({ car, best, worst }) => cell(car, span(best.monthly.low, worst.monthly.high)))}</tr>
+                  {tradeInValue && <tr><th scope="row">Monthly without a trade-in</th>{rows.map(({ car, without }) => cell(car, `${span(without.low, without.high)} (${aed(without.down)} down in cash)`))}</tr>}
+                  {answers.affordability?.salary ? <tr><th scope="row">Bank check · 50% rule</th>{rows.map(({ car, bank }) => cell(car, bank ? (bank.ok ? <span className="car-offer-good">✓ Fits — {bank.share}% of salary</span> : <em>Over by about {aed(bank.gap)} a month</em>) : "—"))}</tr> : null}
                 </>}
             </tbody>
           </table>
         </div>
-        <p className="availability-note">{answers.payment === "finance" ? "The trade-in pays your down payment first; anything above it lowers the amount you borrow. " : ""}Indicative: Automall confirms the trade-in after inspecting the car, the dealer confirms the price and Al-Futtaim Finance the rate.</p>
+        <p className="availability-note">{answers.payment === "finance" ? `${tradeInValue ? "The trade-in pays your down payment first; anything above it lowers the amount you borrow. " : ""}Cash on the day = the down payment not covered by a trade-in, plus registration, Salik, insurance and any package. ` : "Drive-away total = the car, minus any trade-in, plus registration, Salik, insurance and any package. "}First-time owners in Dubai also open a traffic file (about {aed(driveAwayFees.trafficFile)}). Indicative: the dealer, Al-Futtaim Finance, Orient and Automall confirm the real figures.</p>
       </section>;
     })()}
+
+    {quoteCars.length > 0 && <section className="car-bookings" aria-labelledby="car-bookings-title">
+      <p className="eyebrow">BOOK YOUR NEXT STEPS</p>
+      <h3 id="car-bookings-title">Pick a time that suits you</h3>
+      <p className="car-offer-intro">Choose what to book; it goes with your quotation and the concierge confirms each slot. Nothing is booked in this demo.</p>
+      <div className="booking-grid">
+        <article className={`booking-card${testDriveOn ? " is-on" : ""}`}>
+          <label className="booking-toggle"><input type="checkbox" checked={testDriveOn} onChange={(event) => setTestDriveOn(event.target.checked)} /> <strong>Test drive</strong></label>
+          {testDriveOn && testDriveCar && <>
+            <label className="modal-input-label">Car<select value={carKey(testDriveCar)} onChange={(event) => setTestDrive({ ...testDrive, car: event.target.value })}>{quoteCars.map((car) => <option key={carKey(car)}>{carKey(car)}</option>)}</select></label>
+            <label className="modal-input-label">Showroom<select value={testDrivePlace} onChange={(event) => setTestDrive({ ...testDrive, place: event.target.value })}>{testDriveShowrooms.map((place) => <option key={place}>{place}</option>)}</select></label>
+            <SlotPicker date={testDrive.date} time={testDrive.time} onChange={(date, time) => setTestDrive({ ...testDrive, date, time })} />
+          </>}
+        </article>
+        {answers.tradeIn && <article className={`booking-card${inspectionOn ? " is-on" : ""}`}>
+          <label className="booking-toggle"><input type="checkbox" checked={inspectionOn} onChange={(event) => setInspectionOn(event.target.checked)} /> <strong>Trade-in inspection · Automall</strong></label>
+          {inspectionOn && <>
+            <p className="booking-note">About 30 minutes; turns your estimate into a firm offer. Bring the registration card (Mulkiya) and any loan details.</p>
+            <label className="modal-input-label">Branch<select value={inspection.place} onChange={(event) => setInspection({ ...inspection, place: event.target.value })}>{automallBranches.map((place) => <option key={place}>{place}</option>)}</select></label>
+            <SlotPicker date={inspection.date} time={inspection.time} onChange={(date, time) => setInspection({ ...inspection, date, time })} />
+          </>}
+        </article>}
+        <article className={`booking-card${reserveOn ? " is-on" : ""}`}>
+          <label className="booking-toggle"><input type="checkbox" checked={reserveOn} onChange={(event) => setReserveOn(event.target.checked)} /> <strong>Reserve a car in stock</strong> <em>(optional)</em></label>
+          <p className="booking-note">Holds the car while finance and paperwork are done. The dealer confirms the deposit amount and refund terms; nothing is charged here.</p>
+          {reserveOn && reservedCar && <label className="modal-input-label">Car to hold<select value={carKey(reservedCar)} onChange={(event) => setReserveCar(event.target.value)}>{quoteCars.map((car) => <option key={carKey(car)}>{carKey(car)}</option>)}</select></label>}
+        </article>
+      </div>
+    </section>}
 
     <div className="car-steps">
       <h3>Your next steps</h3>
@@ -319,7 +396,8 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
       <summary>Where do these prices and rules come from?</summary>
       <p>Starting prices are indicative: Toyota from Toyota UAE, other brands from UAE price-listing sites, which sometimes disagree. Monthly payments use indicative flat rates (1.99–3.25%) and are not a loan offer. Final prices, rates and approval come from the dealer and the lender.</p>
       {answers.tradeIn && <p>Trade-in values are estimated from public UAE depreciation data (about 87% kept after a year for Toyota, about 80% for an average car), adjusted for mileage, specs, condition, accidents and service history, then reduced to a typical dealer offer. Automall’s own valuation and inspection set the real figure.</p>}
-      <ul>{[...carSources, ...(answers.tradeIn ? tradeInSources : [])].map((source) => <li key={source.href}><a href={source.href} target="_blank" rel="noreferrer">{source.label}</a></li>)}</ul>
+      <p>Drive-away costs use Dubai RTA fees reported for 2026 (registration and plates about AED 455) and a AED 100 Salik tag. Bank checks use the UAE Central Bank rule that all loan payments stay within 50% of salary. Maintenance packages use Toyota and Lexus published starting prices; other brands are estimates until the dealer quotes.</p>
+      <ul>{[...carSources, ...carOfferSources, ...(answers.tradeIn ? tradeInSources : [])].map((source) => <li key={source.href}><a href={source.href} target="_blank" rel="noreferrer">{source.label}</a></li>)}</ul>
     </details>
 
     {/* Rendered into <body>: the results section's entrance animation would otherwise trap the fixed overlay. */}
@@ -333,7 +411,12 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
           <fieldset className="package-section">
             <legend><span>1</span> Your cars</legend>
             {quoteCars.map((car) => { const finance = financeSummary(car.price, answers.downPct, answers.termMonths); return <div className="package-item" key={carKey(car)}><span><strong>{carKey(car)}</strong>From {aed(car.price)}{answers.payment === "finance" ? ` · ≈ ${aed(finance.low)}–${finance.high.toLocaleString("en-AE")}/month with ${aed(finance.down)} down` : " · cash"}</span></div>; })}
-            <div className="choice-row car-testdrive"><span>Book a test drive?</span>{[true, false].map((value) => <button type="button" key={String(value)} className={`choice${testDrive === value ? " is-selected" : ""}`} aria-pressed={testDrive === value} onClick={() => setTestDrive(value)}>{value ? "Yes" : "No"}</button>)}</div>
+            {maintenanceYears > 0 && maintenanceMakes.map((make) => { const cost = maintenanceCost(make, maintenanceYears); return <div className="package-item" key={make}><span><strong>{maintenanceYears}-year {maintenancePlan(make).name}</strong>About {cost.low === cost.high ? aed(cost.low) : `${aed(cost.low)}–${cost.high.toLocaleString("en-AE")}`}, included in the offer</span></div>; })}
+            <div className="package-item"><span><strong>Your bookings</strong>{[
+              bookings.testDrive ? `Test drive: ${bookings.testDrive.car}, ${bookings.testDrive.place}, ${formatDay(bookings.testDrive.date)} at ${bookings.testDrive.time}` : "No test drive",
+              ...(bookings.inspection ? [`Trade-in inspection: ${bookings.inspection.place}, ${formatDay(bookings.inspection.date)} at ${bookings.inspection.time}`] : []),
+              ...(bookings.reservation ? [`Reserve ${bookings.reservation.car} in stock`] : []),
+            ].join(" · ")}</span></div>
           </fieldset>
           {answers.tradeIn && <fieldset className="package-section">
             <legend><span>2</span> Your trade-in</legend>
@@ -365,9 +448,11 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
           <div className="package-summary">
             <p className="package-step-name">What would happen next</p>
             <ol>
-              <li>The dealer prepares an on-the-road price for {listText(quoteCars.map(carKey))}{testDrive ? " and books your test drive" : ""}.</li>
-              {answers.payment === "finance" && <li>Al-Futtaim Finance prepares a finance offer: {answers.downPct}% down over {answers.termMonths} months.</li>}
-              {answers.tradeIn && <li>Automall values your current car and deducts it from the price.</li>}
+              <li>The dealer prepares a drive-away price for {listText(quoteCars.map(carKey))}, with registration{maintenanceYears > 0 ? ` and a ${maintenanceYears}-year maintenance package` : ""}.</li>
+              {bookings.testDrive && <li>The dealer confirms your test drive of the {bookings.testDrive.car} on {formatDay(bookings.testDrive.date)} at {bookings.testDrive.time}, {bookings.testDrive.place}.</li>}
+              {answers.payment === "finance" && <li>Al-Futtaim Finance prepares a finance offer: {answers.downPct}% down over {answers.termMonths} months{answers.affordability?.salary ? ", checked against your salary" : ""}.</li>}
+              {answers.tradeIn && <li>{bookings.inspection ? `Automall inspects your car on ${formatDay(bookings.inspection.date)} at ${bookings.inspection.time} (${bookings.inspection.place}) and confirms a firm trade-in offer.` : "Automall values your current car and deducts it from the price."}</li>}
+              {bookings.reservation && <li>The dealer holds the {bookings.reservation.car} and tells you the deposit and refund terms.</li>}
               <li>You review one combined quotation in My Al-Futtaim and choose.</li>
             </ol>
           </div>
@@ -375,6 +460,39 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
         </div>}
       </section>
     </div>, document.body)}
+  </div>;
+}
+
+// Day (next two weeks) and time slot for a showroom appointment.
+function SlotPicker({ date, time, onChange }: { date: string; time: string; onChange: (date: string, time: string) => void }) {
+  const days = Array.from({ length: 14 }, (_, index) => isoDay(index + 1));
+  return <>
+    <label className="modal-input-label">Day<select value={date} onChange={(event) => onChange(event.target.value, time)}>{days.map((day) => <option key={day} value={day}>{formatDay(day)}</option>)}</select></label>
+    <p className="question-sub">Time</p>
+    <div className="choice-row">{timeSlots.map((slot) => <button type="button" key={slot} className={`choice${time === slot ? " is-selected" : ""}`} aria-pressed={time === slot} onClick={() => onChange(date, slot)}>{slot}</button>)}</div>
+  </>;
+}
+
+// Optional salary check: UAE banks keep all loan payments within 50% of salary.
+function AffordabilityForm({ value, onChange }: { value?: Affordability; onChange: (value?: Affordability) => void }) {
+  const current = value ?? { salary: 0, otherLoans: 0, cardLimits: 0 };
+  const set = (key: keyof Affordability, raw: string) => {
+    const next = { ...current, [key]: Math.max(0, Number(raw) || 0) };
+    onChange(next.salary > 0 || next.otherLoans > 0 || next.cardLimits > 0 ? next : undefined);
+  };
+  const limit = current.salary > 0 ? maxCarPayment(current) : null;
+  return <div className="affordability-form">
+    <p className="question-sub">Will the bank approve it? <em>(optional)</em></p>
+    <div className="trade-in-fields">
+      <label className="modal-input-label">Monthly salary <em>(AED)</em><input type="number" min={0} step={500} inputMode="numeric" value={current.salary || ""} placeholder="e.g. 15000" onChange={(event) => set("salary", event.target.value)} /></label>
+      <label className="modal-input-label">Other loan payments <em>(AED a month)</em><input type="number" min={0} step={100} inputMode="numeric" value={current.otherLoans || ""} placeholder="0" onChange={(event) => set("otherLoans", event.target.value)} /></label>
+      <label className="modal-input-label">Credit card limits <em>(AED, total)</em><input type="number" min={0} step={1_000} inputMode="numeric" value={current.cardLimits || ""} placeholder="0" onChange={(event) => set("cardLimits", event.target.value)} /></label>
+    </div>
+    <p className="question-hint">{limit === null
+      ? "UAE banks keep all your loan payments within 50% of your salary, and usually count 5% of your credit-card limits as a monthly debt. Add your salary to see which cars fit. It stays in this browser."
+      : limit > 0
+        ? <>Banks could approve a car payment of up to about <strong>{aed(limit)} a month</strong> (50% of {aed(current.salary)}{current.otherLoans || current.cardLimits ? ", minus your other loans and 5% of card limits" : ""}).</>
+        : <>Your other loans and cards already use the 50% limit, so a bank would likely not approve a car loan now.</>}</p>
   </div>;
 }
 
