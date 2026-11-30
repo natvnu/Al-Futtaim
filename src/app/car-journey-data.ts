@@ -53,6 +53,7 @@ export const carMakes: CarMake[] = ["Toyota", "Lexus", "Honda", "Volvo", "BYD"];
 export const carBodies: CarBody[] = ["Sedan", "SUV", "Minivan", "Pickup"];
 export const carFuels: CarFuel[] = ["Petrol", "Hybrid", "Electric"];
 export const budgetOptions = [80_000, 120_000, 180_000, 250_000, 400_000, 0]; // 0 = no limit
+export const monthlyBudgetOptions = [1_000, 1_500, 2_000, 3_000, 5_000];
 export const downPaymentOptions = [20, 30, 40, 50];
 export const termOptions = [24, 36, 48, 60];
 
@@ -67,6 +68,9 @@ export type CarAnswers = {
   body: CarBody | "any";
   fuel: CarFuel | "any";
   budget: number; // max price in AED, 0 = no limit
+  // "monthly": the customer set a monthly payment instead of a total price (always with finance).
+  budgetMode?: "price" | "monthly";
+  monthlyBudget?: number;
   tradeIn: boolean;
   payment: Payment;
   downPct: number;
@@ -97,13 +101,38 @@ export function insuranceEstimate(price: number) {
   return { low: Math.round(price * 0.015), high: Math.round(price * 0.03) };
 }
 
+// Highest car price whose monthly payment stays within a monthly budget. Uses the top of the
+// indicative rate range, so the payment fits even at the less favourable rate.
+export function maxPriceForMonthly(monthly: number, downPct: number, termMonths: number) {
+  const perAedMonthly = ((1 - downPct / 100) * (1 + (flatRateRange.high / 100) * (termMonths / 12))) / termMonths;
+  return Math.floor(monthly / perAedMonthly / 100) * 100;
+}
+
+// The price ceiling to search with: the price budget, or the one implied by a monthly budget.
+export function effectiveBudget(answers: CarAnswers) {
+  return answers.budgetMode === "monthly" && answers.monthlyBudget
+    ? maxPriceForMonthly(answers.monthlyBudget, answers.downPct, answers.termMonths)
+    : answers.budget;
+}
+
+// What a car really costs in its first year: finance = down payment + 12 payments + insurance; cash = price + insurance.
+export function firstYearCost(price: number, answers: CarAnswers) {
+  const insurance = insuranceEstimate(price);
+  if (answers.payment === "finance") {
+    const finance = financeSummary(price, answers.downPct, answers.termMonths);
+    return { low: finance.down + finance.low * 12 + insurance.low, high: finance.down + finance.high * 12 + insurance.high };
+  }
+  return { low: price + insurance.low, high: price + insurance.high };
+}
+
 export function matchingCars(answers: CarAnswers) {
   const fits = (car: CarModel) =>
     (answers.make === "any" || car.make === answers.make) &&
     (answers.body === "any" || car.body === answers.body) &&
     (answers.fuel === "any" || car.fuel === answers.fuel);
   const candidates = carCatalog.filter(fits).sort((a, b) => a.price - b.price);
-  const withinBudget = candidates.filter((car) => answers.budget === 0 || car.price <= answers.budget);
+  const ceiling = effectiveBudget(answers);
+  const withinBudget = candidates.filter((car) => ceiling === 0 || car.price <= ceiling);
   // If nothing fits the budget, show the closest options above it instead of an empty page.
   return withinBudget.length > 0
     ? { cars: withinBudget, overBudget: false }

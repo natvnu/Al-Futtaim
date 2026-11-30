@@ -119,6 +119,19 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 .car-compare{display:flex;align-items:center;gap:7px;color:var(--green);font-size:11px;font-weight:600;cursor:pointer}
 .car-compare input{width:15px;height:15px;accent-color:var(--green)}
 .car-show-all{margin-top:12px}
+.car-compare-hint{margin:14px 0 0;color:var(--muted);font-size:11px}
+.car-compare-table{margin-top:18px;padding:18px 20px;border:1px solid var(--green);background:#fff}
+.car-compare-table h3{margin:0 0 12px;font-family:var(--serif);font-size:20px;font-weight:500}
+.car-compare-scroll{overflow-x:auto}
+.car-compare-table table{width:100%;min-width:420px;border-collapse:collapse;font-size:11px}
+.car-compare-table th,.car-compare-table td{padding:9px 10px;border-top:1px solid #eef1ed;text-align:left;vertical-align:top}
+.car-compare-table thead th{border-top:0;color:var(--green);font-size:13px;font-weight:700}
+.car-compare-table tbody th{width:28%;color:var(--muted);font-weight:500}
+.car-compare-table td em{color:#a0503a;font-style:normal}
+.car-compare-total th,.car-compare-total td{background:#f7f4ef;color:var(--ink)!important;font-weight:700}
+.car-compare-best{display:block;width:max-content;margin-top:4px;padding:3px 6px;background:var(--mint);color:var(--green);font-size:9px;font-weight:700}
+.budget-mode{margin-bottom:10px}
+.question-hint strong{color:var(--ink)}
 .car-steps{margin-top:18px;padding:18px 20px;border:1px solid var(--line);background:#fff}
 .car-steps h3{margin:0 0 10px;font-family:var(--serif);font-size:20px;font-weight:500}
 .car-steps ol{margin:0;padding-left:20px}

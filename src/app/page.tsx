@@ -117,6 +117,9 @@ const carServiceCentres: { brand: string; makes: VehicleMake[]; label: string; t
 ];
 const supportedEmirates = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"];
 
+// "2,000 a month", "per month", "monthly budget" — a monthly payment rather than a car price.
+const monthlyBudgetText = /\d\s*k?\s*(?:aed\s*)?(?:a|per|\/)\s*month\b|\bmonthly\s+(?:budget|payment)/;
+
 // Business (bulk / corporate) clothing orders, e.g. "34 suits for my automotive business".
 const businessItems: { pattern: RegExp; item: string; brands: string[] }[] = [
   { pattern: /\bsuits?\b/, item: "suits", brands: ["Marks & Spencer", "Zara", "Ted Baker"] },
@@ -1046,7 +1049,8 @@ export default function Home() {
       ? "buy"
       : rentingHome || (bedroomPropertySearch && rentingIntent) ? "rent" : "either";
     const hasCarInsuranceRequest = /\b(?:car|vehicle|motor|auto)\b.{0,20}\b(?:insurance|cover|policy)\b|\b(?:insurance|cover|policy)\b.{0,20}\b(?:car|vehicle|motor|auto)\b/.test(normalized);
-    const mentionsCar = mentionedMake !== undefined || /\b(?:car|cars|vehicle|vehicles|auto)\b/.test(normalized);
+    // Car types count as cars too, so "buy an SUV" is a car search rather than a home search.
+    const mentionsCar = mentionedMake !== undefined || /\b(?:car|cars|vehicle|vehicles|auto|suv|suvs|sedan|sedans|4x4|pick-?up|minivan|hatchback|crossover)\b/.test(normalized);
     const hasCarServiceRequest = (mentionsCar && /\b(?:service|servicing|maintenance|repair|repairs|fix|oil change|tyres?|tires?|brakes?|battery)\b/.test(normalized))
       || /\b(?:garage|mechanic|oil change|auto cent(?:er|re)s?)\b/.test(normalized);
     const hasUsedCarRequest = /\bautomall\b/.test(normalized)
@@ -1066,7 +1070,7 @@ export default function Home() {
       hasMedical: /\b(?:medical|health|healthcare|hospital|clinic|doctor|dentist|wellness)\b/.test(normalized)
         || /(?:medical|health)\s+(?:insurance|cover|plan|policy)/.test(normalized),
       hasProperty: buyingHome || rentingHome || bedroomPropertySearch,
-      hasCar: mentionedMake !== undefined || hasCarPrice || /\bcar\b|\bvehicle\b/.test(normalized),
+      hasCar: mentionsCar || hasCarPrice,
     });
     const inferredNeeds: Need[] = hasCarInsuranceRequest && (inferredNeed === "car" || inferredNeed === "car-insurance")
       ? ["car", "car-insurance"]
@@ -1095,13 +1099,21 @@ export default function Home() {
       // A plain "buy a car" request opens the car journey, pre-filled from what was typed.
       ...(inferredNeeds.length === 1 && inferredNeeds[0] === "car" ? {
         carAnswers: {
+          // "2,000 a month", "AED 2500 per month", "monthly budget of 2k" → search by monthly payment instead of price.
+          ...(() => {
+            const match = normalized.match(/(?:aed\s*)?([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:aed\s*)?(?:a|per|\/)\s*month\b|\bmonthly\s+(?:budget|payment|instal+ment)s?\s*(?:of|is|around|about|up to|max(?:imum)?)?\s*(?:aed\s*)?([\d,]+(?:\.\d+)?)\s*(k)?/);
+            const raw = match ? (match[1] ?? match[3]) : null;
+            const value = raw ? Math.round(Number(raw.replace(/,/g, "")) * ((match?.[2] ?? match?.[4]) === "k" ? 1_000 : 1)) : 0;
+            return value >= 300 && value <= 50_000 ? { budgetMode: "monthly" as const, monthlyBudget: value } : {};
+          })(),
           condition: "new",
           make: mentionedMake ?? "any",
           body: (/\bsuv\b|\b4x4\b|crossover/.test(normalized) ? "SUV" : /\bsedan\b|\bsaloon\b/.test(normalized) ? "Sedan" : /\bminivan\b|\bmpv\b|people carrier/.test(normalized) ? "Minivan" : /\bpick-?up\b|\btruck\b/.test(normalized) ? "Pickup" : "any") as CarBody | "any",
           fuel: (/\belectric\b|\bev\b/.test(normalized) ? "Electric" : /\bhybrid\b/.test(normalized) ? "Hybrid" : "any") as CarFuel | "any",
-          budget: finalPriceMax ?? 0,
+          // A monthly amount is not a car price, and it always means finance.
+          budget: monthlyBudgetText.test(normalized) ? 0 : finalPriceMax ?? 0,
           tradeIn: /\btrade[\s-]?in\b|\bpart[\s-]?exchange\b|\bmy (?:old|current) car\b/.test(normalized),
-          payment: /\bfinanc|\bloan\b|\binstal+ments?\b|\bmonthly\b|\bemi\b/.test(normalized) && !/\bcash\b/.test(normalized) ? "finance" : "cash",
+          payment: (monthlyBudgetText.test(normalized) || /\bfinanc|\bloan\b|\binstal+ments?\b|\bmonthly\b|\bemi\b/.test(normalized)) && !/\bcash\b/.test(normalized) ? "finance" : "cash",
           downPct: Math.max(20, Math.min(50, Number(normalized.match(/\b(\d{2})\s*%\s*(?:down|deposit|downpayment|down payment)/)?.[1] ?? 20))),
           termMonths: 60,
         },

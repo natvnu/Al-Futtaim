@@ -4,8 +4,8 @@ import { FormEvent, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CarAnswers, CarBody, CarCondition, CarFuel, CarMake, CarModel, Payment,
-  budgetOptions, carBodies, carFuels, carMakes, carSources, dealerFor, downPaymentOptions,
-  financeSummary, insuranceEstimate, matchingCars, minDownPayment, termOptions,
+  budgetOptions, carBodies, carFuels, carMakes, carSources, dealerFor, downPaymentOptions, effectiveBudget,
+  financeSummary, firstYearCost, insuranceEstimate, matchingCars, maxPriceForMonthly, minDownPayment, monthlyBudgetOptions, termOptions,
 } from "./car-journey-data";
 import { ConsentRecord, PackageRequest } from "./concierge-store";
 
@@ -25,6 +25,14 @@ function budgetLabel(budget: number) {
   return budget === 0 ? "No limit" : `Up to ${aed(budget)}`;
 }
 
+// "Up to AED 2,000 a month (cars up to about AED 130,000)" or "Up to AED 150,000".
+function budgetSummary(answers: CarAnswers) {
+  if (answers.budgetMode === "monthly" && answers.monthlyBudget) {
+    return `Up to ${aed(answers.monthlyBudget)} a month (cars up to about ${aed(effectiveBudget(answers))})`;
+  }
+  return budgetLabel(answers.budget);
+}
+
 export default function CarJourney({ initial, emirate, consents, onSubmitQuote, onOpenMyAlFuttaim }: Props) {
   const [stage, setStage] = useState<"questions" | "results">("questions");
   const [draft, setDraft] = useState<CarAnswers>(initial);
@@ -39,6 +47,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
   const visibleLimit = 9;
 
   const { cars, overBudget } = matchingCars(answers);
+  const ceiling = effectiveBudget(answers);
   const selectedCars = cars.filter((car) => selected.includes(carKey(car)));
   const quoteCars = selectedCars.length > 0 ? selectedCars : cars.slice(0, 1);
   const minDown = answers.condition === "used" ? minDownPayment.used : minDownPayment.new;
@@ -130,11 +139,23 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
       </fieldset>
       <fieldset className="question-group">
         <legend><span>4</span> What’s your budget?</legend>
-        <div className="choice-row">
-          {budgetOptions.map((budget) => <button type="button" key={budget} className={`choice${draft.budget === budget ? " is-selected" : ""}`} aria-pressed={draft.budget === budget} onClick={() => update("budget", budget)}>{budgetLabel(budget)}</button>)}
-          {!budgetOptions.includes(draft.budget) && <button type="button" className="choice is-selected" aria-pressed>{budgetLabel(draft.budget)}</button>}
+        <div className="choice-row budget-mode" role="group" aria-label="Budget type">
+          <button type="button" className={`choice${draft.budgetMode !== "monthly" ? " is-selected" : ""}`} aria-pressed={draft.budgetMode !== "monthly"} onClick={() => setDraft({ ...draft, budgetMode: "price" })}>Total price</button>
+          <button type="button" className={`choice${draft.budgetMode === "monthly" ? " is-selected" : ""}`} aria-pressed={draft.budgetMode === "monthly"} onClick={() => setDraft({ ...draft, budgetMode: "monthly", monthlyBudget: draft.monthlyBudget ?? 2_000, payment: "finance" })}>Monthly payment</button>
         </div>
-        <p className="question-hint">Maximum car price. With finance, we also show the down payment and an estimated monthly payment.</p>
+        {draft.budgetMode === "monthly" ? <>
+          <div className="choice-row">
+            {monthlyBudgetOptions.map((monthly) => <button type="button" key={monthly} className={`choice${draft.monthlyBudget === monthly ? " is-selected" : ""}`} aria-pressed={draft.monthlyBudget === monthly} onClick={() => setDraft({ ...draft, monthlyBudget: monthly })}>Up to {aed(monthly)} a month</button>)}
+            {draft.monthlyBudget && !monthlyBudgetOptions.includes(draft.monthlyBudget) && <button type="button" className="choice is-selected" aria-pressed>Up to {aed(draft.monthlyBudget)} a month</button>}
+          </div>
+          <p className="question-hint">With {draft.downPct}% down over {draft.termMonths} months, {aed(draft.monthlyBudget ?? 0)} a month buys a car of up to about <strong>{aed(maxPriceForMonthly(draft.monthlyBudget ?? 0, draft.downPct, draft.termMonths))}</strong> (at the higher indicative rate). Change the down payment or period below to see it move.</p>
+        </> : <>
+          <div className="choice-row">
+            {budgetOptions.map((budget) => <button type="button" key={budget} className={`choice${draft.budget === budget ? " is-selected" : ""}`} aria-pressed={draft.budget === budget} onClick={() => update("budget", budget)}>{budgetLabel(budget)}</button>)}
+            {!budgetOptions.includes(draft.budget) && <button type="button" className="choice is-selected" aria-pressed>{budgetLabel(draft.budget)}</button>}
+          </div>
+          <p className="question-hint">Maximum car price. With finance, we also show the down payment and an estimated monthly payment.</p>
+        </>}
       </fieldset>
       <fieldset className="question-group">
         <legend><span>5</span> Do you have a car to trade in?</legend>
@@ -143,7 +164,8 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
       </fieldset>
       <fieldset className="question-group">
         <legend><span>6</span> How will you pay?</legend>
-        <div className="choice-row">{(["cash", "finance"] as Payment[]).map((payment) => <button type="button" key={payment} className={`choice${draft.payment === payment ? " is-selected" : ""}`} aria-pressed={draft.payment === payment} onClick={() => update("payment", payment)}>{payment === "cash" ? "Cash buyer" : "Finance"}</button>)}</div>
+        <div className="choice-row">{(["cash", "finance"] as Payment[]).map((payment) => <button type="button" key={payment} className={`choice${draft.payment === payment ? " is-selected" : ""}`} aria-pressed={draft.payment === payment} onClick={() => setDraft({ ...draft, payment, ...(payment === "cash" && draft.budgetMode === "monthly" ? { budgetMode: "price" as const } : {}) })}>{payment === "cash" ? "Cash buyer" : "Finance"}</button>)}</div>
+        {draft.payment === "cash" && draft.budgetMode === "monthly" && <p className="question-hint">A monthly budget needs finance.</p>}
         {draft.payment === "finance" && <>
           <p className="question-sub">Down payment</p>
           <div className="choice-row">{downPaymentOptions.map((pct) => { const floor = draft.condition === "used" ? minDownPayment.used : minDownPayment.new; return <button type="button" key={pct} disabled={pct < floor} className={`choice${draft.downPct === pct ? " is-selected" : ""}`} aria-pressed={draft.downPct === pct} onClick={() => update("downPct", pct)}>{pct}%</button>; })}</div>
@@ -158,13 +180,13 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
 
   return <div className="car-journey">
     <div className="car-answers">
-      <p>{conditionLabels[answers.condition]} · {answers.make === "any" ? "Any brand" : answers.make} · {answers.body === "any" ? "Any type" : answers.body}{answers.fuel !== "any" ? ` · ${answers.fuel}` : ""} · {budgetLabel(answers.budget)} · {answers.payment === "cash" ? "Cash" : `Finance ${answers.downPct}% down, ${answers.termMonths} months`}{answers.tradeIn ? " · Trade-in" : ""}</p>
+      <p>{conditionLabels[answers.condition]} · {answers.make === "any" ? "Any brand" : answers.make} · {answers.body === "any" ? "Any type" : answers.body}{answers.fuel !== "any" ? ` · ${answers.fuel}` : ""} · {budgetSummary(answers)} · {answers.payment === "cash" ? "Cash" : `Finance ${answers.downPct}% down, ${answers.termMonths} months`}{answers.tradeIn ? " · Trade-in" : ""}</p>
       <button type="button" className="text-button" onClick={() => { setDraft(answers); setStage("questions"); }}>Change answers <span aria-hidden="true">↗</span></button>
     </div>
 
     {answers.condition === "used" && <article className="recommendation car-used">
       <div className="recommendation-top"><span className="provider-wordmark">Al-Futtaim Automall</span><span className="concept-tag">Used cars · Al-Futtaim</span></div>
-      <h3>Inspected used cars {answers.budget ? `up to ${aed(answers.budget)}` : "for any budget"}</h3>
+      <h3>Inspected used cars {ceiling ? `up to ${aed(ceiling)}` : "for any budget"}</h3>
       <p className="recommendation-description">Automall is Al-Futtaim’s used-car retailer, with stock you can search online by make, body type and price{answers.payment === "finance" ? " and finance arranged through its partner banks" : ""}. Banks usually ask for about 30% down on a used car.</p>
       <a className="secondary-button" href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Browse Automall <span aria-hidden="true">↗</span></a>
     </article>}
@@ -172,7 +194,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
     <div className="car-section-head">
       <h3>{answers.condition === "used" ? "Or compare new models" : "Cars for your budget"}</h3>
       <p>{overBudget
-        ? `Nothing matches a budget of ${aed(answers.budget)} — here are the closest options above it.`
+        ? `Nothing matches ${answers.budgetMode === "monthly" ? `${aed(answers.monthlyBudget ?? 0)} a month (cars up to about ${aed(ceiling)})` : `a budget of ${aed(ceiling)}`} — here are the closest options above it.`
         : `${cars.length} ${cars.length === 1 ? "model" : "models"} from Al-Futtaim brands · tick up to 3 to compare in one quotation`}</p>
     </div>
     {cars.length === 0 ? <div className="no-match"><span className="no-match-mark">—</span><div><h3>No model matches these choices.</h3><p>Try another brand, type or engine.</p></div></div>
@@ -187,7 +209,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
           {answers.payment === "finance"
             ? <p className="car-finance"><strong>≈ {aed(finance.low)}–{finance.high.toLocaleString("en-AE")} / month</strong><span>{aed(finance.down)} down ({answers.downPct}%) · {answers.termMonths} months · indicative flat rate 1.99–3.25%</span></p>
             : <p className="car-finance"><strong>Cash price from {aed(car.price)}</strong><span>Ask the dealer about cash offers and current promotions</span></p>}
-          {overBudget && <p className="availability-note">Above your budget of {aed(answers.budget)}.</p>}
+          {overBudget && <p className="availability-note">Above your budget{answers.budgetMode === "monthly" ? ` of ${aed(answers.monthlyBudget ?? 0)} a month` : ` of ${aed(ceiling)}`}.</p>}
           <div className="car-actions">
             <a className="secondary-button" href={car.href} target="_blank" rel="noreferrer">View {car.make} <span aria-hidden="true">↗</span></a>
             <label className="car-compare"><input type="checkbox" checked={isSelected} disabled={!isSelected && selected.length >= 3} onChange={() => toggleCar(key)} /> Add to my quotation</label>
@@ -196,11 +218,40 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
       })}</div>}
     {!showAll && cars.length > visibleLimit && <button type="button" className="secondary-button car-show-all" onClick={() => setShowAll(true)}>Show all {cars.length} models <span aria-hidden="true">↓</span></button>}
 
+    {selectedCars.length === 1 && <p className="car-compare-hint">Tick one or two more cars to compare them side by side.</p>}
+    {selectedCars.length >= 2 && (() => {
+      const rows = selectedCars.map((car) => ({ car, finance: financeSummary(car.price, answers.downPct, answers.termMonths), insurance: insuranceEstimate(car.price), firstYear: firstYearCost(car.price, answers) }));
+      const cheapest = rows.reduce((best, row) => (row.firstYear.low < best.firstYear.low ? row : best), rows[0]);
+      const range = (value: { low: number; high: number }) => value.low === value.high ? aed(value.low) : `${aed(value.low)}–${value.high.toLocaleString("en-AE")}`;
+      return <section className="car-compare-table" aria-labelledby="car-compare-title">
+        <h3 id="car-compare-title">Compare your cars</h3>
+        <div className="car-compare-scroll">
+          <table>
+            <thead>
+              <tr><th scope="col"><span className="visually-hidden">Detail</span></th>{rows.map(({ car }) => <th scope="col" key={carKey(car)}>{carKey(car)}{car === cheapest.car && <span className="car-compare-best">Lowest first year</span>}</th>)}</tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Type</th>{rows.map(({ car }) => <td key={carKey(car)}>{car.body} · {car.fuel}</td>)}</tr>
+              <tr><th scope="row">Starting price</th>{rows.map(({ car }) => <td key={carKey(car)}>{aed(car.price)}</td>)}</tr>
+              {answers.payment === "finance" && <>
+                <tr><th scope="row">Down payment ({answers.downPct}%)</th>{rows.map(({ car, finance }) => <td key={carKey(car)}>{aed(finance.down)}</td>)}</tr>
+                <tr><th scope="row">Monthly ({answers.termMonths} months)</th>{rows.map(({ car, finance }) => <td key={carKey(car)}>{range(finance)}{answers.budgetMode === "monthly" && answers.monthlyBudget && finance.high > answers.monthlyBudget ? <em> · above your monthly budget</em> : null}</td>)}</tr>
+              </>}
+              <tr><th scope="row">Insurance a year</th>{rows.map(({ car, insurance }) => <td key={carKey(car)}>{range(insurance)}</td>)}</tr>
+              <tr className="car-compare-total"><th scope="row">First-year cost</th>{rows.map(({ car, firstYear }) => <td key={carKey(car)}>{range(firstYear)}</td>)}</tr>
+              <tr><th scope="row">Sold by</th>{rows.map(({ car }) => <td key={carKey(car)}>{dealerFor(car.make)}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="availability-note">First-year cost = {answers.payment === "finance" ? "down payment + 12 monthly payments + insurance" : "cash price + first year of insurance"}. Indicative figures; the dealer, lender and insurer confirm the real ones.</p>
+      </section>;
+    })()}
+
     <div className="car-steps">
       <h3>Your next steps</h3>
       <ol>
         <li><strong>Choose up to 3 cars</strong><span>{selected.length > 0 ? `${selected.length} selected: ${selected.join(", ")}` : `None ticked yet — the quotation will use ${cars[0] ? carKey(cars[0]) : "your top match"}.`}</span></li>
-        {answers.condition === "used" && <li><strong>Browse used cars · Al-Futtaim Automall</strong><span>Inspected used cars {answers.budget ? `up to ${aed(answers.budget)}` : "at every budget"}, searchable online by make, type and price. <a href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Automall ↗</a></span></li>}
+        {answers.condition === "used" && <li><strong>Browse used cars · Al-Futtaim Automall</strong><span>Inspected used cars {ceiling ? `up to ${aed(ceiling)}` : "at every budget"}, searchable online by make, type and price. <a href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Automall ↗</a></span></li>}
         {answers.tradeIn && <li><strong>Value your current car · Al-Futtaim Automall</strong><span>Free online valuation, then an inspection at a showroom; the trade-in value is deducted from your next car. <a href="https://www.automall.ae/en/news/how-to-trade-in-your-car" target="_blank" rel="noreferrer">How trade-in works ↗</a></span></li>}
         {answers.payment === "finance" && <li><strong>Arrange finance · Al-Futtaim Finance</strong><span>Car finance regulated by the UAE Central Bank, at least {minDown}% down, up to 60 months.{flexDrive ? " Toyota and Lexus buyers can also ask about Flex Drive: lower payments in the first two years." : ""} <a href="https://www.alfuttaim.com/en/our-brands/al-futtaim-finance/" target="_blank" rel="noreferrer">Al-Futtaim Finance ↗</a></span></li>}
         <li><strong>Insure it · Orient Insurance</strong><span>{insurance ? `Comprehensive cover is typically about ${aed(insurance.low)}–${insurance.high.toLocaleString("en-AE")} a year for the ${insuranceFor} (1.5–3% of the car’s value).` : "Comprehensive cover is typically 1.5–3% of the car’s value a year."} <a href="https://www.insuranceuae.com/car-insurance/" target="_blank" rel="noreferrer">Orient car insurance ↗</a></span></li>
