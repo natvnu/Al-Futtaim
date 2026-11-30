@@ -20,3 +20,6 @@
 # os
 .DS_Store
 Thumbs.db
+
+# GitHub Pages build (see next.config.ts)
+/.next-pages/

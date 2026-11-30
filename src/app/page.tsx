@@ -1466,6 +1466,7 @@ export default function Home() {
 
   return (
     <main className="site-shell">
+      <p className="prototype-banner" role="note">Unofficial concept prototype — not an official Al-Futtaim website or service. Nothing you enter is sent anywhere; prices are indicative public estimates.</p>
       <header className="topbar">
         <a className="brand-lockup" href="#top" aria-label="Al-Futtaim concierge">
           <span className="brand-mark">af</span>
