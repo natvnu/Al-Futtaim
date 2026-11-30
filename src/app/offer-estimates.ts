@@ -1,6 +1,7 @@
 // Offer and plan estimates shared by the moving plan, the package request and My Al-Futtaim.
 // Market figures are indicative public ranges (2025–26), never Al-Futtaim quotes.
 import { CarMake, carCatalog, dealerFor, financeSummary, insuranceEstimate } from "./car-journey-data";
+import { newPriceFor, valueTradeIn } from "./trade-in";
 import { BusinessOrder, CarQuote, MoveTiming, MovingAnswers, PackageRequest, ageGroupLabels, businessUnitPrices, buyingCosts, childAgesOf, rentingCosts, schoolFeeFor, schoolTerms } from "./concierge-store";
 
 // A new car from the Al-Futtaim catalogue, by its full name (e.g. "Honda HR-V").
@@ -260,7 +261,17 @@ export function describeOfferLine(item: { brand: string; section: string }, answ
   if (car && (item.section === "Trade in" || item.section === "Used car")) {
     return item.section === "Used car"
       ? { title: "Inspected used cars from Automall", covers: ["Stock within your budget", "Warranty and inspection report"], noEstimate: "Priced per car by Automall" }
-      : { title: `Trade-in valuation${car.tradeInCar ? ` for your ${car.tradeInCar}` : ""}`, covers: ["Online valuation, then inspection at a showroom", "Value deducted from your new car’s price"], noEstimate: "Valued by Automall after inspection — deducted from the price" };
+      : (() => {
+        const details = car.answers.tradeInCar;
+        const value = details && newPriceFor(details) > 0 ? valueTradeIn(details) : null;
+        return {
+          title: `Trade-in valuation${car.tradeInCar ? ` for your ${car.tradeInCar}` : ""}`,
+          covers: ["Online valuation, then inspection at a showroom", "Value deducted from your new car’s price", ...(details && details.loan > 0 ? [`Settles your AED ${formatAed(details.loan)} car loan`] : [])],
+          noEstimate: value
+            ? `Indicative Automall offer about AED ${formatAed(value.offer.low)}–${formatAed(value.offer.high)}, deducted from the price — confirmed after inspection`
+            : "Valued by Automall after inspection — deducted from the price",
+        };
+      })();
   }
   if (item.section === "Business order" && order) {
     const unitPrice = businessUnitPrices[item.brand]?.[order.item];

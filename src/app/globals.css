@@ -131,6 +131,19 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 .car-compare-total th,.car-compare-total td{background:#f7f4ef;color:var(--ink)!important;font-weight:700}
 .car-compare-best{display:block;width:max-content;margin-top:4px;padding:3px 6px;background:var(--mint);color:var(--green);font-size:9px;font-weight:700}
 .budget-mode{margin-bottom:10px}
+.trade-in-form{margin-top:12px}
+.trade-in-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px;margin-bottom:6px}
+.trade-in-fields .modal-input-label{margin-top:10px}
+.trade-in-fields select{display:block;width:100%;height:43px;margin-top:7px;padding:0 9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:12px}
+.trade-in-estimate{margin:16px 0 4px;padding:15px 17px;border:1px solid var(--green);background:var(--mint)}
+.trade-in-estimate .eyebrow{margin:0}
+.trade-in-estimate p:not(.eyebrow){margin:6px 0 0;color:var(--ink);font-size:11px;line-height:1.6}
+.trade-in-estimate .trade-in-figure{margin:4px 0 0!important;font-family:var(--serif);font-size:26px!important;color:var(--green)!important}
+.trade-in-estimate .secondary-button{margin-top:12px}
+.car-offer .eyebrow{margin:0 0 6px}
+.car-offer-good{color:var(--green);font-weight:600}
+@media(max-width:700px){.trade-in-fields{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){.trade-in-fields{grid-template-columns:1fr}}
 .question-hint strong{color:var(--ink)}
 .car-steps{margin-top:18px;padding:18px 20px;border:1px solid var(--line);background:#fff}
 .car-steps h3{margin:0 0 10px;font-family:var(--serif);font-size:20px;font-weight:500}

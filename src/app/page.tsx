@@ -10,6 +10,7 @@ import MyAlFuttaim from "./my-al-futtaim";
 import CarJourney from "./car-journey";
 import { buyingCostLine, catalogCar, describeOfferLine, formatEstimate, rentingCostLines, schoolTermNote } from "./offer-estimates";
 import { CarAnswers, CarBody, CarFuel, dealerFor, matchingCars } from "./car-journey-data";
+import { parseTradeInText } from "./trade-in";
 
 type Need = "moving" | "business-retail" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
@@ -1113,6 +1114,7 @@ export default function Home() {
           // A monthly amount is not a car price, and it always means finance.
           budget: monthlyBudgetText.test(normalized) ? 0 : finalPriceMax ?? 0,
           tradeIn: /\btrade[\s-]?in\b|\bpart[\s-]?exchange\b|\bmy (?:old|current) car\b/.test(normalized),
+          ...(/\btrade[\s-]?in\b|\bpart[\s-]?exchange\b|\bmy (?:old|current) car\b/.test(normalized) ? { tradeInCar: parseTradeInText(normalized) } : {}),
           payment: (monthlyBudgetText.test(normalized) || /\bfinanc|\bloan\b|\binstal+ments?\b|\bmonthly\b|\bemi\b/.test(normalized)) && !/\bcash\b/.test(normalized) ? "finance" : "cash",
           downPct: Math.max(20, Math.min(50, Number(normalized.match(/\b(\d{2})\s*%\s*(?:down|deposit|downpayment|down payment)/)?.[1] ?? 20))),
           termMonths: 60,

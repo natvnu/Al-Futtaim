@@ -72,6 +72,8 @@ export type CarAnswers = {
   budgetMode?: "price" | "monthly";
   monthlyBudget?: number;
   tradeIn: boolean;
+  // The car being traded in, valued with the Automall-style questions (see trade-in.ts).
+  tradeInCar?: import("./trade-in").TradeInDetails;
   payment: Payment;
   downPct: number;
   termMonths: number;
