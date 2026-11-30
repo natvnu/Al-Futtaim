@@ -21,6 +21,9 @@ const aed = (value: number) => `AED ${value.toLocaleString("en-AE")}`;
 const carKey = (car: CarModel) => `${car.make} ${car.name}`;
 const conditionLabels: Record<CarCondition, string> = { new: "New car", used: "Used car", unsure: "Not sure yet" };
 
+// "A", "A and B", "A, B and C".
+const listText = (items: string[]) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
 function budgetLabel(budget: number) {
   return budget === 0 ? "No limit" : `Up to ${aed(budget)}`;
 }
@@ -250,7 +253,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
     <div className="car-steps">
       <h3>Your next steps</h3>
       <ol>
-        <li><strong>Choose up to 3 cars</strong><span>{selected.length > 0 ? `${selected.length} selected: ${selected.join(", ")}` : `None ticked yet — the quotation will use ${cars[0] ? carKey(cars[0]) : "your top match"}.`}</span></li>
+        <li><strong>Choose up to 3 cars</strong><span>{selected.length > 0 ? `${selected.length} selected: ${listText(selected)}` : `None ticked yet — the quotation will use ${cars[0] ? carKey(cars[0]) : "your top match"}.`}</span></li>
         {answers.condition === "used" && <li><strong>Browse used cars · Al-Futtaim Automall</strong><span>Inspected used cars {ceiling ? `up to ${aed(ceiling)}` : "at every budget"}, searchable online by make, type and price. <a href="https://www.automall.ae/en/" target="_blank" rel="noreferrer">Automall ↗</a></span></li>}
         {answers.tradeIn && <li><strong>Value your current car · Al-Futtaim Automall</strong><span>Free online valuation, then an inspection at a showroom; the trade-in value is deducted from your next car. <a href="https://www.automall.ae/en/news/how-to-trade-in-your-car" target="_blank" rel="noreferrer">How trade-in works ↗</a></span></li>}
         {answers.payment === "finance" && <li><strong>Arrange finance · Al-Futtaim Finance</strong><span>Car finance regulated by the UAE Central Bank, at least {minDown}% down, up to 60 months.{flexDrive ? " Toyota and Lexus buyers can also ask about Flex Drive: lower payments in the first two years." : ""} <a href="https://www.alfuttaim.com/en/our-brands/al-futtaim-finance/" target="_blank" rel="noreferrer">Al-Futtaim Finance ↗</a></span></li>}
@@ -277,7 +280,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
         {quoteStage === "form" ? <form onSubmit={submitQuote}>
           <p className="eyebrow">DEMO · CAR QUOTATION · {emirate.toUpperCase()}</p>
           <h2 id="car-quote-title">Request a quotation</h2>
-          <p className="modal-copy">One Al-Futtaim concierge gathers the car price{answers.payment === "finance" ? ", your finance offer" : ""}{answers.tradeIn ? " and a trade-in valuation" : ""} into one quotation. This is a demo: nothing is sent or stored.</p>
+          <p className="modal-copy">One Al-Futtaim concierge gathers {listText(["the car price", ...(answers.payment === "finance" ? ["your finance offer"] : []), ...(answers.tradeIn ? ["a trade-in valuation"] : [])])} into one quotation. This is a demo: nothing is sent or stored.</p>
           <fieldset className="package-section">
             <legend><span>1</span> Your cars</legend>
             {quoteCars.map((car) => { const finance = financeSummary(car.price, answers.downPct, answers.termMonths); return <div className="package-item" key={carKey(car)}><span><strong>{carKey(car)}</strong>From {aed(car.price)}{answers.payment === "finance" ? ` · ≈ ${aed(finance.low)}–${finance.high.toLocaleString("en-AE")}/month with ${aed(finance.down)} down` : " · cash"}</span></div>; })}
@@ -311,7 +314,7 @@ export default function CarJourney({ initial, emirate, consents, onSubmitQuote, 
           <div className="package-summary">
             <p className="package-step-name">What would happen next</p>
             <ol>
-              <li>The dealer prepares an on-the-road price for {quoteCars.map(carKey).join(", ")}{testDrive ? " and books your test drive" : ""}.</li>
+              <li>The dealer prepares an on-the-road price for {listText(quoteCars.map(carKey))}{testDrive ? " and books your test drive" : ""}.</li>
               {answers.payment === "finance" && <li>Al-Futtaim Finance prepares a finance offer: {answers.downPct}% down over {answers.termMonths} months.</li>}
               {answers.tradeIn && <li>Automall values your current car and deducts it from the price.</li>}
               <li>You review one combined quotation in My Al-Futtaim and choose.</li>
