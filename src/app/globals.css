@@ -339,4 +339,20 @@ fieldset{min-width:0;padding:0;border:0;margin:33px 0 0}legend{padding:0;margin-
 @keyframes rise-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}@keyframes fade-in{from{opacity:0}to{opacity:1}}@keyframes reveal-image{from{opacity:.4;transform:scale(1.025)}to{opacity:1;transform:scale(1)}}
 @media(max-width:850px){.site-shell{padding:0 5%}.intro{gap:5%;padding:49px 0 58px}.intro-image-wrap{height:300px}.needs-grid{grid-template-columns:repeat(2,1fr)}.need-option:nth-child(2){border-right:0}.need-option:nth-child(-n+2){border-bottom:1px solid var(--line)}.need-option{padding-left:8px}}
 @media(max-width:600px){.site-shell{padding:0 20px}.topbar{height:65px}.topbar-right{font-size:9px}.intro{grid-template-columns:1fr;gap:27px;padding:39px 0 43px}.intro-copy{padding:0}.intro-text{max-width:430px;margin:17px 0 20px;font-size:14px}.intro-image-wrap{height:235px}.image-caption{left:13px;right:13px;bottom:13px;font-size:8px}.section-topline,.results-header{align-items:flex-start}.section-topline h2,.results h2{font-size:26px}.concierge{padding:31px 0}.steps{gap:7px}.step-line{width:18px}.journey-options{grid-template-columns:1fr;border-bottom:0}.journey-option{min-height:49px;border-right:0;border-bottom:1px solid var(--line);padding-left:5px}.journey-option:last-child{border-bottom:1px solid var(--line)}.details-grid{grid-template-columns:1fr;gap:16px;margin-top:20px}.needs-grid{grid-template-columns:1fr}.need-option{min-height:59px;border-right:0;border-bottom:1px solid var(--line)!important;padding:8px}.need-option:last-child{border-bottom:0!important}.form-footer{align-items:flex-start;flex-direction:column-reverse;gap:11px}.primary-button{width:100%}.results{padding:34px 0}.results-header{gap:10px}.recommendation-grid{grid-template-columns:1fr}.recommendation-description{min-height:0}.text-button{white-space:nowrap}.footer{font-size:7px}.handoff-modal{padding:29px 22px}.handoff-modal h2{font-size:26px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}/* Service booking at Al-Futtaim Auto Centers (other makes) */
+.service-booking{margin:0 0 22px;padding:20px 22px;border:1px solid var(--line);background:#fff}
+.service-booking h3{margin:0 0 6px;font-family:var(--serif);font-size:22px;font-weight:500}
+.service-booking .eyebrow{margin:0 0 6px}
+.service-car-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+.service-booking select,.service-booking input{display:block;width:100%;height:43px;margin-top:7px;padding:0 9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:12px}
+.service-slot-grid{display:grid;grid-template-columns:2fr 1fr;gap:0 16px}
+.service-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.service-footer p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
+.service-footer .primary-button:disabled{opacity:.45;cursor:not-allowed}
+.service-success{text-align:left;padding:0}
+.service-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:0 0 14px}
+.service-summary div{padding:10px 12px;border:1px solid var(--line);background:var(--paper)}
+.service-summary dt{color:var(--muted);font-size:9px;letter-spacing:.08em;text-transform:uppercase}
+.service-summary dd{margin:4px 0 0;font-size:12px;line-height:1.45}
+@media(max-width:700px){.service-car-fields{grid-template-columns:1fr 1fr}.service-slot-grid{grid-template-columns:1fr}.service-footer{flex-direction:column;align-items:stretch}}
+@media(max-width:420px){.service-car-fields{grid-template-columns:1fr}.service-booking{padding:16px}}

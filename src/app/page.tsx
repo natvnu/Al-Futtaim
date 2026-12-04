@@ -11,6 +11,8 @@ import CarJourney from "./car-journey";
 import { buyingCostLine, catalogCar, describeOfferLine, formatEstimate, rentingCostLines, schoolTermNote } from "./offer-estimates";
 import { CarAnswers, CarBody, CarFuel, dealerFor, matchingCars } from "./car-journey-data";
 import { parseTradeInText } from "./trade-in";
+import ServiceBooking from "./service-booking";
+import { ServiceCar, ServiceType, parseServiceCar, parseServiceTypes } from "./service-booking-data";
 
 type Need = "moving" | "business-retail" | "furnishings" | "improvement" | "property" | "planning" | "car" | "car-insurance" | "car-rental" | "car-service" | "used-car" | "medical" | "retail" | "school-supplies" | "gift" | "unsupported";
 type Journey = "moving" | "refreshing" | "renovating";
@@ -35,6 +37,9 @@ type SearchCriteria = {
   giftCategory?: GiftCategory;
   businessOrder?: BusinessOrder;
   carAnswers?: CarAnswers;
+  // "Service my car" for a make Al-Futtaim does not sell (e.g. Nissan): booked at Al-Futtaim Auto Centers.
+  serviceCar?: ServiceCar;
+  serviceTypes?: ServiceType[];
   household?: Household;
   carPlan?: CarPlan;
   school?: SchoolChoice;
@@ -366,6 +371,7 @@ export default function Home() {
   const resultBedroomPreference = submittedSearch?.bedroomPreference ?? bedroomPreference;
   const resultNeeds = submittedSearch?.selectedNeeds ?? selectedNeeds;
   const resultVehicleMake = submittedSearch?.vehicleMake ?? vehicleMake;
+  const resultServiceCar = submittedSearch?.serviceCar;
   const resultVehiclePriceMin = submittedSearch?.vehiclePriceMin ?? null;
   const resultVehiclePriceMax = submittedSearch?.vehiclePriceMax ?? null;
   const resultMedicalCover = submittedSearch?.medicalCover ?? medicalCover;
@@ -737,13 +743,14 @@ export default function Home() {
       });
     }
     if (resultNeeds.includes("car-service")) {
-      for (const centre of carServiceCentres.filter((item) => item.makes.includes(resultVehicleMake))) {
+      // Other makes go to Auto Centers only; Toyota, Lexus and Honda also get their own service centre.
+      for (const centre of carServiceCentres.filter((item) => resultServiceCar ? item.brand === "Al-Futtaim Auto Centers" : item.makes.includes(resultVehicleMake))) {
         matches.push({
           brand: centre.brand,
           label: centre.label,
           title: centre.title,
           description: centre.description,
-          reason: `Car servicing · ${resultVehicleMake === "Any make" ? "any make" : resultVehicleMake} · ${resultEmirate}`,
+          reason: `Car servicing · ${resultServiceCar ? resultServiceCar.make : resultVehicleMake === "Any make" ? "any make" : resultVehicleMake} · ${resultEmirate}`,
           tag: centre.tag,
           href: centre.href,
           cta: centre.cta,
@@ -855,7 +862,7 @@ export default function Home() {
       });
     }
     return matches;
-  }, [resultFurnished, resultBusinessOrder, businessOrderText, resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultVehiclePriceMax, resultVehiclePriceMin]);
+  }, [resultFurnished, resultBusinessOrder, businessOrderText, resultBedroomPreference, resultCarPlan, resultChildren, resultChildAgesKey, resultRentalMonths, resultTiming, resultSchool, resultEmirate, resultGiftCategory, resultHousehold, resultHomeType, resultJourney, resultMedicalCover, resultNeeds, resultPropertyIntent, resultRetailCategory, resultVehicleMake, resultServiceCar, resultVehiclePriceMax, resultVehiclePriceMin]);
 
   const noMatchTitle = resultNeeds.includes("medical")
     ? "No medical insurance referral is available."
@@ -933,7 +940,7 @@ export default function Home() {
     : resultNeeds.includes("car-rental")
       ? "Cars to rent"
     : resultNeeds.includes("car-service")
-      ? resultVehicleMake === "Any make" ? "Car servicing" : `${resultVehicleMake} servicing`
+      ? resultServiceCar ? `${resultServiceCar.make} servicing` : resultVehicleMake === "Any make" ? "Car servicing" : `${resultVehicleMake} servicing`
     : resultNeeds.includes("used-car")
       ? resultVehicleMake === "Any make" ? "Used cars to explore" : `Used ${resultVehicleMake} cars to explore`
     : resultNeeds.includes("retail")
@@ -1019,6 +1026,8 @@ export default function Home() {
 
     const normalized = request.toLowerCase();
     const mentionedMake = vehicleMakes.find((make) => new RegExp(`\\b${make.toLowerCase()}\\b`).test(normalized));
+    // A make Al-Futtaim does not sell ("service my Nissan Patrol").
+    const otherCar = mentionedMake ? undefined : parseServiceCar(normalized);
     const amountValue = (amount: string, unit?: string) => Math.round(Number(amount.replace(/,/g, "")) * (unit === "k" ? 1000 : unit === "m" ? 1000000 : 1));
     const priceRange = normalized.match(/\bbetween\s+(?:aed\s*)?([\d,]+)\s*(k|m)?\s+and\s+(?:aed\s*)?([\d,]+)\s*(k|m)?/);
     const maxPriceMatch = normalized.match(/\b(?:under|below|less than|up to|max(?:imum)?|budget(?: of)?|within)\s*(?:aed\s*)?([\d,]+(?:\.\d+)?)\s*(k|m)?/);
@@ -1051,7 +1060,7 @@ export default function Home() {
       : rentingHome || (bedroomPropertySearch && rentingIntent) ? "rent" : "either";
     const hasCarInsuranceRequest = /\b(?:car|vehicle|motor|auto)\b.{0,20}\b(?:insurance|cover|policy)\b|\b(?:insurance|cover|policy)\b.{0,20}\b(?:car|vehicle|motor|auto)\b/.test(normalized);
     // Car types count as cars too, so "buy an SUV" is a car search rather than a home search.
-    const mentionsCar = mentionedMake !== undefined || /\b(?:car|cars|vehicle|vehicles|auto|suv|suvs|sedan|sedans|4x4|pick-?up|minivan|hatchback|crossover)\b/.test(normalized);
+    const mentionsCar = mentionedMake !== undefined || otherCar !== undefined || /\b(?:car|cars|vehicle|vehicles|auto|suv|suvs|sedan|sedans|4x4|pick-?up|minivan|hatchback|crossover)\b/.test(normalized);
     const hasCarServiceRequest = (mentionsCar && /\b(?:service|servicing|maintenance|repair|repairs|fix|oil change|tyres?|tires?|brakes?|battery)\b/.test(normalized))
       || /\b(?:garage|mechanic|oil change|auto cent(?:er|re)s?)\b/.test(normalized);
     const hasUsedCarRequest = /\bautomall\b/.test(normalized)
@@ -1097,6 +1106,7 @@ export default function Home() {
       retailCategory,
       giftCategory: resolveGiftCategory(normalized),
       ...(businessOrder ? { businessOrder } : {}),
+      ...(inferredNeeds.includes("car-service") ? { serviceTypes: parseServiceTypes(normalized), ...(otherCar ? { serviceCar: otherCar } : {}) } : {}),
       // A plain "buy a car" request opens the car journey, pre-filled from what was typed.
       ...(inferredNeeds.length === 1 && inferredNeeds[0] === "car" ? {
         carAnswers: {
@@ -1621,6 +1631,7 @@ export default function Home() {
           </fieldset>
           <div className="question-footer"><p>Your answers stay in this browser. Nothing is sent anywhere.</p><button type="submit" className="primary-button">Show my plan <span aria-hidden="true">↗</span></button></div>
         </form> : recommendations.length > 0 ? <>
+        {resultNeeds.includes("car-service") && resultVehicleMake === "Any make" && <ServiceBooking key={`${resultServiceCar?.make ?? ""}-${resultServiceCar?.model ?? ""}-${resultEmirate}-${(submittedSearch?.serviceTypes ?? []).join(",")}`} emirate={resultEmirate} initialCar={resultServiceCar} initialServices={submittedSearch?.serviceTypes ?? []} />}
         <p className="results-count" role="status">{isMoving ? `${movingSections.length} steps · ${recommendations.length} Al-Futtaim options for your move` : <>{recommendations.length}{" "}{resultNeeds.includes("business-retail") ? recommendations.length === 1 ? "Al-Futtaim store" : "Al-Futtaim stores" : resultNeeds.includes("gift") ? recommendations.length === 1 ? "gift shop" : "gift shops" : resultNeeds.includes("property") ? recommendations.length === 1 ? "property" : "properties" : resultNeeds.includes("car-rental") ? recommendations.length === 1 ? "rental option" : "rental options" : resultNeeds.includes("car-service") ? recommendations.length === 1 ? "service option" : "service options" : resultNeeds.includes("used-car") ? recommendations.length === 1 ? "used-car option" : "used-car options" : resultNeeds.includes("car") ? recommendations.length === 1 ? "car option" : "car options" : resultNeeds.includes("car-insurance") ? recommendations.length === 1 ? "car insurance option" : "car insurance options" : resultNeeds.includes("medical") ? recommendations.length === 1 ? "medical cover option" : "medical cover options" : resultNeeds.includes("retail") ? recommendations.length === 1 ? "store" : "stores" : recommendations.length === 1 ? "option" : "options"} {recommendations.length === 1 ? "matches" : "match"} your search</>}</p>
         {isMoving && <div className="plan-tracker">
           <div className="plan-progress" role="progressbar" aria-label="Moving plan progress" aria-valuemin={0} aria-valuemax={movingSections.length} aria-valuenow={movingDoneCount}><span style={{ width: `${movingSections.length ? (movingDoneCount / movingSections.length) * 100 : 0}%` }} /></div>
@@ -1669,7 +1680,7 @@ export default function Home() {
             : resultNeeds.includes("car-rental")
             ? <p className="availability-note">Rental vehicles, rates, terms, and availability are confirmed by Hertz UAE.</p>
             : resultNeeds.includes("car-service")
-            ? <p className="availability-note">Service prices, appointment slots, and branch hours are confirmed by the service centre. This prototype does not book appointments.</p>
+            ? <p className="availability-note">Service prices, appointment slots, and branch hours are confirmed by the service centre. Nothing is booked or sent by this prototype.</p>
             : resultNeeds.includes("used-car")
             ? <p className="availability-note">Used-car stock, mileage, warranty, and prices change often. Confirm details with Automall before visiting.</p>
             : resultNeeds.includes("car")
